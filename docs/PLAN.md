@@ -51,6 +51,13 @@
 - [ ] Relative-date resolver in IST: today/tomorrow/day after in en, hi, hinglish and ta. Sunday is skipped and the window is 3 days.
 - [ ] LLM extractor (Claude, structured output) on **masked** text, plus logging of `llm_calls` cost.
 - [ ] Reply templates in 4 languages, in native script, with brand tone, plus the banned-phrase filter.
+  - Openers for each reason code. NOT_REACHABLE asks "do you still want it?" (PDF p5).
+  - Slot offers name a concrete window (`SLOT_WINDOWS`, e.g. "evening 4–7 PM").
+- [ ] Wide intent set (ARCHITECTURE §4). Tests cover:
+  - a correction during confirmation ("no, evening instead"), which must give exactly one write with the corrected slot
+  - multi-intent
+  - questions about the item or amount
+  - unclear input, which gets a clarifying question
 - [ ] `POST /api/eval/conversations` and `/messages` behind `EVAL_ENDPOINTS_ENABLED`.
 
 ### Day 3: Thu 24 Dec. Write-back, ingestion and the eval
@@ -58,6 +65,9 @@
 - [ ] Append-only timeline, merged with the TMS `timeline[]`.
 - [ ] Poller (all pages, dedupe) and a webhook receiver. The 30-min contact SLA is met by sending the opener on ingest.
 - [ ] Reminder and handoff scheduler. Opt-out flow (TMS plus local), confirmed once.
+  - The live deploy uses `REMINDER_AFTER_MINUTES=2` so the reminder can be seen.
+  - The reminder and the handoff show up as timeline events.
+  - Optional: a read-only `GET /api/eval/conversations/{id}`. It is an extra endpoint and leaves the required ones untouched.
 - [ ] **Eval harness (G1):** for each of the 300 samples, create an NDR with `POST /v1/sandbox/ndr` using the matching reason and language, drive `/api/eval`, then read the TMS shipment and compare it with gold. Spread the load over several tenant keys because of the 30 rpm limit. Output accuracy by action and language, a confusion table and ₹ per rescue.
 - [ ] Iterate on the failures until accuracy is ≥ 95%.
 
@@ -65,7 +75,15 @@
 - [ ] Login with 2 test users and their roles.
 - [ ] Live shipment list with filters (SSE), conversation view, merged timeline and outbox status.
 - [ ] Takeover and release. Agent replies go through the safety filter. Manual action buttons use the same outbox.
-- [ ] Metrics strip: contacted, resolved, % rescued, median TTR, ₹/rescue, handoffs, opt-outs.
+- [ ] Metrics strip:
+  - contacted, and % within 30 min
+  - resolved
+  - % rescued (booked)
+  - delivered
+  - median TTR
+  - ₹ per saved shipment
+  - handoffs
+  - opt-outs
 - [ ] WhatsApp-style customer chat page (`/chat/{token}`) and a demo "seed 20 NDRs" button.
 - [ ] Brand settings page (G2): tone, allowed actions, languages.
 
@@ -80,6 +98,13 @@
 - [ ] CI with GitHub Actions running the tests and gitleaks.
 - [ ] Final README (setup, test logins, feature status, AI usage log) and ARCHITECTURE.
 - [ ] Bonus polish: the pincode coverage message, native-script replies, and (stretch) a voice call after no reply.
+- [ ] **Live demo script.** The bonus only counts when "demonstrated live" (PDF p4), so the script covers:
+  - (a) an address chat where an **unserviceable** pincode is rejected and a valid one accepted
+  - (b) a Tamil-script and a Hindi-script conversation ending in a booked re-attempt
+  - (c) STOP, then no further messages
+  - (d) a no-reply case where the reminder, then the handoff, appear in the console
+  - (e) takeover and release
+  - (f) the voice call, if built
 - [ ] Prepare the walkthrough (below).
 
 ### Sun 27 Dec: buffer and submit (before 11:59 PM IST)
@@ -92,8 +117,8 @@
 3. **Rollout, week 1 metrics:**
    - contact rate within 30 min
    - reply rate by language
-   - rescue rate by reason
-   - re-attempt success (later delivery events)
+   - booked ("saved") rate by reason
+   - re-attempt success: actual deliveries from later TMS delivery events. A booked slot only proves a re-attempt was scheduled (PDF p5).
    - RTO rate against a control group of pilot brands
    - median TTR
    - handoff and takeover rate

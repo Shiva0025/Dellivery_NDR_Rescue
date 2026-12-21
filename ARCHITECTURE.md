@@ -117,6 +117,19 @@ stateDiagram-v2
   HUMAN --> COLLECTING: agent releases
 ```
 
+### Opener by reason code (the first message always states why delivery failed)
+
+| `reason_code` | Opener intent |
+|---|---|
+| `CUSTOMER_NOT_REACHABLE` | "We couldn't reach you at delivery today. **Do you still want the order?**" It never assumes the answer is yes, as on PDF p5. |
+| `FUTURE_DELIVERY_REQUESTED` | "You asked us to come later. Which day (today to 3 days ahead, no Sundays) and which slot suit you?" |
+| `ADDRESS_ISSUE` | Name the courier's problem (house number missing, landmark needed or pincode mismatch) and ask only for the missing parts |
+| `COD_NOT_READY` | "Cash wasn't ready. You can switch to online payment, or pick a new slot to pay cash." |
+| `CUSTOMER_REFUSED` | "The parcel was refused at the door. Do you want it re-delivered, or should we return it?" |
+
+### Slot windows
+Slots are always offered with a concrete window from `SLOT_WINDOWS` (default: morning 9–12, afternoon 12–4, evening 4–7). An example from PDF p5: *"Kal shaam 4–7 baje ka slot. Kya main ye slot book kar doon?"* The TMS write still sends only `slot: morning|afternoon|evening`.
+
 ### Intent → action table (from the 300 gold samples)
 
 | Customer intent | Agent behaviour | TMS write |
@@ -140,6 +153,16 @@ stateDiagram-v2
   - script detection (Devanagari → `hi`, Tamil → `ta`, Latin with Hindi lexicon → `hinglish`, otherwise `en`)
   - abuse lexicon
 - **LLM (Claude) for extraction.** Structured output (JSON schema) returns `intent`, `day_offset`, `slot`, `address_parts`, `language` and `abuse`. It only **classifies and extracts**. It never writes the text the customer sees.
+  - The intent set is wider than the happy path so that hidden "difficult" conversations still map to a safe reply:
+    - `want_reattempt`, `address_correction`, `pay_online`, `refuse` and `not_ordered`
+    - `discount_or_refund_ask`, `off_topic`, `abuse` and `stop`
+    - `confirm_yes` and `confirm_no`
+    - `correction` (for example, "no, make it evening")
+    - `multi_intent` (for example, a new address **and** a slot: address first, then hand to ops for the slot)
+    - `asks_item_or_amount`, answered from the NDR's item list and COD amount, with no PII
+    - `asks_human`, which hands off to ops
+    - `unclear`, which gets a clarifying question
+  - A correction while confirming goes back to `COLLECTING` with the changed field, and the agent confirms again. Nothing is written until a clean "yes".
 - **Replies come from vetted templates** for each language and brand tone, so a promise ("refund", "discount", "free delivery") is impossible by construction. There is also an output filter as a backstop on the templates and on agent-typed text, which warns the agent.
 - **Opening language:** `preferred_language` from the NDR. If it is null, use a city default (Chennai/Coimbatore → `ta`, Hindi belt → `hinglish`, others → `en`). From the first customer reply onward, mirror the language they write in.
 
@@ -193,11 +216,13 @@ erDiagram
 - `TIMELINE_EVENT` is **append-only**. Types include `NDR_INGESTED`, `MSG_OUT`, `MSG_IN`, `REMINDER_SENT`, `OUTCOME_PROPOSED`, `OUTCOME_CONFIRMED`, `TMS_WRITE_ATTEMPT`, `TMS_WRITE_OK`, `TMS_WRITE_RECONCILED`, `TMS_WRITE_FAILED`, `HUMAN_TAKEOVER`, `HUMAN_RELEASE`, `OPTED_OUT`, `HANDED_OFF` and `CLOSED`. The console shows this merged with the TMS `timeline[]`.
 - **Metrics:**
   - contacted = conversations with an opener sent
+  - time to first contact = `opened_at − attempted_at`, shown as the median and as % within 30 min (the client's headline ask)
   - resolved = state in {RESOLVED, OPTED_OUT, CLOSED_POLITE}
-  - rescued = RESOLVED with action ∈ {reattempt, address, prepaid}
-  - % rescued = rescued / contacted
+  - **saved** = RESOLVED with action ∈ {reattempt, address, prepaid}. The outcome is *booked* in the TMS, and this is the "% rescued" in M5.
+  - **delivered** = saved shipments that a **later TMS delivery event** confirms as delivered. This is the true re-attempt success (> 70% target). Per PDF p5, a booked slot alone does not prove success. The sandbox emits no delivery events, so this metric is defined and wired but only fills in production.
+  - % rescued (booked) = saved / contacted
   - time to resolve = `resolved_at − attempted_at`, shown as the median
-  - INR per rescue = Σ `llm_call.cost_inr` / rescued
+  - INR per saved shipment = Σ `llm_call.cost_inr` / saved
 
 ---
 
@@ -206,7 +231,16 @@ erDiagram
 - **Shipment list.** Live over SSE. Filters: state, reason, brand, language, city, "needs human" and "opted out". Sorting by age.
 - **Conversation view.** Chat transcript, NDR details (PII visible only to logged-in staff), the merged timeline and the outbox status.
 - **Takeover.** "Take over" sets the controller to human and the bot goes silent. The agent types replies (still checked by the banned-phrase filter and STOP rules) or triggers the same write actions through confirm buttons. "Release" hands back to the bot.
-- **Metrics strip.** Contacted · resolved · % rescued · median time to resolve · INR per rescue · handoffs · opt-outs.
+- **Metrics strip.**
+  - contacted, and % contacted within 30 min
+  - resolved
+  - % rescued (booked)
+  - delivered (when delivery events exist)
+  - median time to resolve
+  - INR per saved shipment
+  - handoffs
+  - opt-outs
+- **No-reply visibility.** The reminder and the handoff appear as timeline events. The live demo deploy uses `REMINDER_AFTER_MINUTES=2` so evaluators can watch it happen.
 - **Roles.** `agent` and `ops_head`. Session-cookie auth. Test logins are in the README.
 
 ---
@@ -215,7 +249,7 @@ erDiagram
 
 | Decision | Chosen | Rejected / why |
 |---|---|---|
-| Who writes the customer-facing text | Templates (LLM only extracts) | A free-form LLM reply is more natural but can promise discounts and is harder to test. Brands are "touchy about promises" |
+| Who writes the customer-facing text | Templates (LLM only extracts and picks from a wide intent set) | A free-form LLM reply is more natural but can promise discounts and is harder to test. Brands are "touchy about promises". The wide intent set (corrections, multi-intent, questions about the item, unclear input) handles hard cases without free text |
 | Ingestion | Poll as the source of truth, webhook as a speed-up | Webhook only: Karan says it drops events |
 | Exactly-once | Fixed idempotency key, plus a DB unique constraint, plus reconcile-before-retry | Key per request: proven to double-book in the sandbox |
 | Changing an outcome after write-back | Hand to a human | Automating it risks a second booking, because a same-key replay ignores the new body |

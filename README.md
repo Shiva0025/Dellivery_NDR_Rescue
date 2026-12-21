@@ -14,7 +14,7 @@ An AI agent that reaches every cash-on-delivery customer whose delivery failed (
 | Today (manual NDR desk) | Pilot target (4 weeks) |
 |---|---|
 | A 40-person desk calls customers from a spreadsheet | Every NDR customer contacted on chat within **30 min** |
-| About 35% of customers reached, often after the courier has already marked RTO | Re-attempt success **> 70%** |
+| About 35% of customers reached, often after the courier has already marked RTO | Re-attempt success **> 70%**, counted only when a later TMS delivery event confirms it. A booked slot is not a success. |
 | RTO rate **31%** on pilot brands, at INR 150–200 per RTO | RTO rate **< 24%** |
 | No time-to-resolve tracking | Median time to resolve **< 2 h** |
 | n/a | LLM cost **< INR 10 per rescued shipment** |
@@ -36,7 +36,13 @@ An AI agent that reaches every cash-on-delivery customer whose delivery failed (
    - Off-topic messages are steered back to the delivery.
    - The agent never promises refunds, discounts or free delivery.
    - If there is no reply, the agent sends one reminder and then hands the case to the ops queue.
-5. **Ops console.** A live, filterable shipment list, the conversation and timeline view, human takeover and release, and metrics: contacted, resolved, % rescued, median time to resolve and INR per rescued shipment.
+5. **Ops console.** A live, filterable shipment list, the conversation and timeline view, human takeover and release, and metrics:
+   - contacted, and time to first contact (% within 30 min)
+   - resolved
+   - % saved: an outcome booked in the TMS
+   - % delivered: confirmed by a later delivery event
+   - median time to resolve
+   - INR per saved shipment
 6. **Privacy.** No phone numbers or addresses go to the LLM or into logs. They are masked before any prompt or log line is written.
 
 ---
@@ -75,8 +81,9 @@ TMS_API_KEY=                     # create one with POST /v1/sandbox/tenants
 ANTHROPIC_API_KEY=
 LLM_MODEL=claude-opus-5-5
 EVAL_ENDPOINTS_ENABLED=true
-REMINDER_AFTER_MINUTES=120       # set to a small value for demos and evals
-HANDOFF_AFTER_REMINDER_MINUTES=120
+REMINDER_AFTER_MINUTES=120       # the live demo deploy uses 2, so the reminder can be seen live
+HANDOFF_AFTER_REMINDER_MINUTES=120   # the live demo deploy uses 2
+SLOT_WINDOWS=morning:09-12,afternoon:12-16,evening:16-19   # shown to customers, e.g. "evening 4-7 PM"
 POLL_INTERVAL_SECONDS=60
 SESSION_SECRET=
 PII_HASH_SALT=
@@ -115,7 +122,9 @@ web/            Ops console and customer web chat (React + Vite)
 eval/           Harness that replays the 300 sample conversations against /api/eval
 tests/          Unit and integration tests, including a fake TMS with fault injection
 docs/           discovery.md, PLAN.md, runbook.md
-data/           Pilot pack (ndr_events.jsonl, sample_conversations.jsonl)
+data/           Synthetic pilot pack supplied by the organisers (ndr_events.jsonl, sample_conversations.jsonl).
+                The names and phone numbers in it are fake, but the code still treats them as PII
+                and never logs them raw.
 ```
 
 ---
@@ -124,4 +133,5 @@ data/           Pilot pack (ndr_events.jsonl, sample_conversations.jsonl)
 
 | Date | Tool | What it was used for | Human check |
 |---|---|---|---|
+| 2026-12-21 | Claude Code | Checked the plan against the problem PDF and fixed 8 gaps (metric wording, slot windows, openers, demo script). | Reviewed by me |
 | 2026-12-21 | Claude Code | Read the brief, transcript and problem PDF. Profiled the pilot data. Probed the TMS sandbox (pagination cap, idempotency replay, validation errors). Drafted README, ARCHITECTURE and PLAN. | Reviewed and edited by me |
