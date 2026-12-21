@@ -1,0 +1,112 @@
+# 5-day build plan
+
+**Deadline:** Sun 27 Dec 2026, 11:59 PM IST. The links lock once you submit.
+
+**Hard rules from the submission form:**
+
+- The repo is **public**, created after 21 Dec 12 AM, with **commits on each of the 5 days**.
+- There are **no secrets** in the repo or its history. Use `.env.example` only, plus `gitleaks` before each push.
+- The live link works in **incognito**, **without me**, and **stays up until 31 Jan**.
+- README.md has setup, `.env.example`, test logins, feature status and the AI usage log.
+- ARCHITECTURE.md has a diagram, the data model and trade-offs.
+- The required endpoint paths and field names are kept **exactly**: `POST /api/eval/conversations`, `POST /api/eval/conversations/{id}/messages`.
+- A 3-line summary (max 600 chars) goes into the form, and the AI interview starts from it.
+
+## Scoring map (100 core points + 30 bonus)
+
+| Area | Pts | Where it is covered |
+|---|---|---|
+| Discovery and scoping | 10 | `docs/discovery.md` (Day 1) |
+| TMS integration | 15 | `app/tms/` with a fake-TMS fault tests suite (Days 1–2) |
+| Conversation agent | 20 | State machine, NLU and templates, plus the 300-conversation eval (Days 2–3) |
+| Write-back | 15 | Outbox, reconcile and timeline (Day 3) |
+| Ops console | 15 | React console with SSE, takeover and metrics (Day 4) |
+| Safety | 10 | Masking, banned phrases and opt-out (Days 2–3) |
+| Engineering | 15 | Deploy on Day 1, CI tests, docs (all days) |
+| Bonus | +30 | Pincode coverage check and Tamil/Hindi script replies (nearly free), voice call (stretch) |
+
+## Day-by-day
+
+### Day 1: Mon 21 / Tue 22 Dec. Foundations and a live skeleton
+- [ ] Create the public GitHub repo with README, ARCHITECTURE, PLAN and `.gitignore`. Copy in the pilot data. Add a gitleaks pre-commit hook.
+- [ ] Write `docs/discovery.md` (M1, at most 2 pages):
+  - the users (NDR desk agent, desk lead, ops head, customer, courier, brand)
+  - today's flow and its pain points
+  - risks (double-booking, PII, promises, STOP, flaky TMS)
+  - what is in and out of scope
+  - success metrics (RTO 31% → < 24%, re-attempt success > 70%, median TTR < 2 h, ₹/rescue < 10, contact within 30 min)
+- [ ] Scaffold FastAPI, Postgres and Alembic with the data model from ARCHITECTURE §6.
+- [ ] TMS client (M2):
+  - a token bucket per key (30 rpm, writes have priority)
+  - backoff with jitter on 5xx, timeouts and 429 (`Retry-After`)
+  - a page walker
+  - a fixed Idempotency-Key per write
+  - no retry on 4xx
+- [ ] A **fake TMS** for tests that injects 500s, 429s and "commit then 500" (the lost acknowledgement).
+- [ ] Deploy the skeleton (always-on host and managed Postgres) and confirm `/healthz` works in incognito.
+
+### Day 2: Wed 23 Dec. The conversation engine
+- [ ] State machine (ARCHITECTURE §4) with persistence.
+- [ ] Rules fast path: STOP, yes/no in 4 languages, script and language detection, pincode regex, abuse lexicon.
+- [ ] Relative-date resolver in IST: today/tomorrow/day after in en, hi, hinglish and ta. Sunday is skipped and the window is 3 days.
+- [ ] LLM extractor (Claude, structured output) on **masked** text, plus logging of `llm_calls` cost.
+- [ ] Reply templates in 4 languages, in native script, with brand tone, plus the banned-phrase filter.
+- [ ] `POST /api/eval/conversations` and `/messages` behind `EVAL_ENDPOINTS_ENABLED`.
+
+### Day 3: Thu 24 Dec. Write-back, ingestion and the eval
+- [ ] Outbox with a unique key per NDR, reconcile-before-retry, and the eval path waiting synchronously (bounded) for write-back (M4).
+- [ ] Append-only timeline, merged with the TMS `timeline[]`.
+- [ ] Poller (all pages, dedupe) and a webhook receiver. The 30-min contact SLA is met by sending the opener on ingest.
+- [ ] Reminder and handoff scheduler. Opt-out flow (TMS plus local), confirmed once.
+- [ ] **Eval harness (G1):** for each of the 300 samples, create an NDR with `POST /v1/sandbox/ndr` using the matching reason and language, drive `/api/eval`, then read the TMS shipment and compare it with gold. Spread the load over several tenant keys because of the 30 rpm limit. Output accuracy by action and language, a confusion table and ₹ per rescue.
+- [ ] Iterate on the failures until accuracy is ≥ 95%.
+
+### Day 4: Fri 25 Dec. Ops console and customer chat
+- [ ] Login with 2 test users and their roles.
+- [ ] Live shipment list with filters (SSE), conversation view, merged timeline and outbox status.
+- [ ] Takeover and release. Agent replies go through the safety filter. Manual action buttons use the same outbox.
+- [ ] Metrics strip: contacted, resolved, % rescued, median TTR, ₹/rescue, handoffs, opt-outs.
+- [ ] WhatsApp-style customer chat page (`/chat/{token}`) and a demo "seed 20 NDRs" button.
+- [ ] Brand settings page (G2): tone, allowed actions, languages.
+
+### Day 5: Sat 26 Dec. Hardening and docs
+- [ ] Tests:
+  - TMS client fault tests
+  - date resolver table tests
+  - the state machine
+  - PII masking (assert no phone or pincode in a prompt or log)
+  - the banned-phrase filter
+  - idempotency (the same confirm twice, or a lost acknowledgement, gives one booking)
+- [ ] CI with GitHub Actions running the tests and gitleaks.
+- [ ] Final README (setup, test logins, feature status, AI usage log) and ARCHITECTURE.
+- [ ] Bonus polish: the pincode coverage message, native-script replies, and (stretch) a voice call after no reply.
+- [ ] Prepare the walkthrough (below).
+
+### Sun 27 Dec: buffer and submit (before 11:59 PM IST)
+- [ ] Incognito run of the live link: console login, a chat that ends in a re-attempt, eval endpoints by curl.
+- [ ] Run `gitleaks detect` on the whole history. Make the repo public. Fill in the form and submit.
+
+## Walkthrough prep
+1. **Role-play, "a wrong reschedule".** Find the case from the timeline: what the customer said, what was extracted, what was confirmed, what was written and with which idempotency key. Then name the fix: a template or resolver fix plus a regression test. Also say what we change in the process (a human-only path for changing outcomes).
+2. **Scope.** What was prioritised: correctness of write-back, safety and the eval. What was left out and why: real WhatsApp, voice, and changing outcomes after write-back.
+3. **Rollout, week 1 metrics:**
+   - contact rate within 30 min
+   - reply rate by language
+   - rescue rate by reason
+   - re-attempt success (later delivery events)
+   - RTO rate against a control group of pilot brands
+   - median TTR
+   - handoff and takeover rate
+   - opt-out rate
+   - duplicate-write count (must be 0)
+   - TMS error and 429 rates
+   - ₹ per rescue
+   - a sample QA review of 5% of conversations
+
+## Draft "What you built, in 3 lines" (≤ 600 chars)
+> A multilingual (EN/HI/Hinglish/Tamil) chat agent that reaches every Dellivery NDR customer within 30 min, agrees on a fix (new slot, pincode-checked address, prepaid, or confirmed RTO), and writes it exactly once to the flaky TMS, with idempotency keys, reconcile-on-lost-ack and a full timeline. FastAPI + Postgres + React ops console with live takeover and metrics; Claude only extracts intent from PII-masked text, and templated replies make discount promises impossible. Next: WhatsApp Business API, voice fallback, and outcome changes.
+
+## Open decisions (confirm before Day 1 coding)
+- Stack: Python/FastAPI + React (proposed), or a TypeScript-only stack.
+- Host: Render, Railway or Fly (needs an always-on plan until 31 Jan), with Postgres on Neon or Supabase.
+- LLM: Opus 5.5 at low effort by default. Switch to Haiku 5.5 only if the eval shows equal accuracy.
