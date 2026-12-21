@@ -2,7 +2,7 @@
 
 An AI agent that reaches every cash-on-delivery customer whose delivery failed (an **NDR**, non-delivery report) within 30 minutes. It chats with them in their language (English, Hindi, Hinglish, Tamil), agrees on a fix and writes that one outcome back to Dellivery's TMS before the parcel is sent back to the brand (**RTO**, return to origin). The fix can be a new delivery slot, a corrected address, a switch to prepaid or a confirmed return. The NDR desk watches every conversation live and can take any of them over.
 
-> Status: **planning**. Nothing is built yet. See [`docs/PLAN.md`](docs/PLAN.md) for the 5-day plan and [`ARCHITECTURE.md`](ARCHITECTURE.md) for the design.
+> Status: **Day 1 of 5**. The TMS client, data model, health check and deploy pipeline are done. See [`docs/PLAN.md`](docs/PLAN.md) for the 5-day plan, [`docs/discovery.md`](docs/discovery.md) for the discovery note and [`ARCHITECTURE.md`](ARCHITECTURE.md) for the design.
 
 - **Live link:** _TBD (Day 1 deploy)_
 - **Submission deadline:** Sun 27 Dec 2026, 11:59 PM IST. The live link must stay up until 31 Jan 2027.
@@ -58,36 +58,38 @@ Enabled only when `EVAL_ENDPOINTS_ENABLED=true`.
 
 ---
 
-## Setup (planned; filled in as it is built)
+## Setup
+
+You need Python 3.12 or newer. Docker is optional.
 
 ```bash
-git clone <repo> && cd dellivery-ndr-rescue
-cp .env.example .env          # fill in the values below
-# backend
+git clone https://github.com/Shiva0025/Dellivery_NDR_Rescue.git && cd Dellivery_NDR_Rescue
+cp .env.example .env                    # SQLite by default, so no database setup is needed locally
 python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
+pre-commit install                      # gitleaks and ruff run on every commit
 alembic upgrade head
-uvicorn app.main:app --reload
-# console
-cd web && npm install && npm run dev
+uvicorn app.main:app --reload           # http://localhost:8000/healthz
+pytest -q                               # 27 tests, including TMS fault injection (no network)
 ```
 
-### `.env.example` (planned keys; never commit real values)
+To get a TMS sandbox key and smoke-test the real sandbox (read-only, walks all pages under the rate limit):
 
+```bash
+curl -s -X POST https://d2fx6o52qv8n2b.cloudfront.net/v1/sandbox/tenants \
+  -H 'Content-Type: application/json' -d '{"name":"local-dev"}'      # put api_key into .env as TMS_API_KEY
+TMS_API_KEY=... python -m scripts.tms_smoke
 ```
-DATABASE_URL=postgresql://user:pass@host:5432/ndr
-TMS_BASE_URL=https://d2fx6o52qv8n2b.cloudfront.net
-TMS_API_KEY=                     # create one with POST /v1/sandbox/tenants
-ANTHROPIC_API_KEY=
-LLM_MODEL=claude-opus-5-5
-EVAL_ENDPOINTS_ENABLED=true
-REMINDER_AFTER_MINUTES=120       # the live demo deploy uses 2, so the reminder can be seen live
-HANDOFF_AFTER_REMINDER_MINUTES=120   # the live demo deploy uses 2
-SLOT_WINDOWS=morning:09-12,afternoon:12-16,evening:16-19   # shown to customers, e.g. "evening 4-7 PM"
-POLL_INTERVAL_SECONDS=60
-SESSION_SECRET=
-PII_HASH_SALT=
-```
+
+All configuration is listed in [`.env.example`](.env.example). Never commit `.env`. It is in `.gitignore`, and gitleaks runs in pre-commit and in CI.
+
+### Deploy (Render)
+
+1. In Render, go to **New → Blueprint** and pick this repo. [`render.yaml`](render.yaml) creates the Docker web service and the Postgres database, both in the Singapore region.
+2. Set the two secret env vars Render asks for: `TMS_API_KEY` and `ANTHROPIC_API_KEY`. `SESSION_SECRET` and `PII_HASH_SALT` are generated automatically.
+3. Every push to `main` redeploys. The container runs `alembic upgrade head` and then starts uvicorn. The health check is `/healthz`.
+
+The plans are paid on purpose. The free web plan sleeps after 15 min idle, which would stop the poller and give the evaluator a cold start. Free Postgres expires after 30 days, before the 31 Jan cut-off. Together they cost about $13/month: $7 for the starter web service and about $6 for `basic-256mb` Postgres.
 
 ### Test logins (planned)
 
@@ -102,8 +104,8 @@ PII_HASH_SALT=
 
 | ID | Requirement | Status |
 |---|---|---|
-| M1 | Discovery note (`docs/discovery.md`) | ⬜ planned |
-| M2 | Reliable TMS integration (pagination, 30 rpm, backoff, idempotency) | ⬜ planned |
+| M1 | Discovery note (`docs/discovery.md`) | ✅ done |
+| M2 | Reliable TMS integration (pagination, 30 rpm, backoff, idempotency) | ✅ client done and tested against the fake TMS and the real sandbox. The outbox and reconcile are Day 3. |
 | M3 | Multilingual agent (en / hi / hinglish / ta), confirm, one reminder, polite close | ⬜ planned |
 | M4 | Write-back plus a chronological timeline for each shipment | ⬜ planned |
 | M5 | Ops console: list, filters, conversation view, takeover, metrics | ⬜ planned |
@@ -114,12 +116,17 @@ PII_HASH_SALT=
 
 ---
 
-## Repository layout (planned)
+## Repository layout
 
 ```
-app/            FastAPI backend: api/, agent/, tms/, ingest/, privacy/, models/
-web/            Ops console and customer web chat (React + Vite)
-eval/           Harness that replays the 300 sample conversations against /api/eval
+app/            FastAPI backend
+  tms/          TMS client: rate limiter, retry/backoff, pagination, idempotent writes   (Day 1)
+  models.py     Data model (ARCHITECTURE §6). Alembic migrations live in alembic/        (Day 1)
+  logging_setup.py  Log filter that masks phones, pincodes, e-mails and keys            (Day 1)
+  agent/, ingest/, api/   Conversation engine, poller and webhook, routes                (Days 2-4)
+web/            Ops console and customer web chat (React + Vite)                        (Day 4)
+eval/           Harness that replays the 300 sample conversations against /api/eval     (Day 3)
+scripts/        tms_smoke.py: a read-only check against the real sandbox
 tests/          Unit and integration tests, including a fake TMS with fault injection
 docs/           discovery.md, PLAN.md, runbook.md
 data/           Synthetic pilot pack supplied by the organisers (ndr_events.jsonl, sample_conversations.jsonl).
@@ -133,5 +140,6 @@ data/           Synthetic pilot pack supplied by the organisers (ndr_events.json
 
 | Date | Tool | What it was used for | Human check |
 |---|---|---|---|
+| 2026-12-21 | Claude Code | Day 1: wrote the discovery note, the FastAPI skeleton, the data model and migration, the TMS client (limiter, backoff, idempotency), the fake TMS with fault injection and its tests, the Dockerfile and Render blueprint, and CI. Ran the client against the real sandbox. | Reviewed by me |
 | 2026-12-21 | Claude Code | Checked the plan against the problem PDF and fixed 8 gaps (metric wording, slot windows, openers, demo script). | Reviewed by me |
 | 2026-12-21 | Claude Code | Read the brief, transcript and problem PDF. Profiled the pilot data. Probed the TMS sandbox (pagination cap, idempotency replay, validation errors). Drafted README, ARCHITECTURE and PLAN. | Reviewed and edited by me |

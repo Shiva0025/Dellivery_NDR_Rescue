@@ -54,7 +54,7 @@ flowchart LR
 - **Front end:** React and Vite for the ops console and the customer chat, served as static files by FastAPI.
 - **Live updates:** Server-Sent Events (SSE).
 - **Background jobs:** the poller, reminder and outbox jobs run inside the same process (one asyncio worker loop, with a Postgres advisory lock so only one instance runs them).
-- **Deploy:** one always-on container (Render, Railway or Fly) plus managed Postgres (Neon or Supabase).
+- **Deploy:** one always-on Docker container on Render (starter plan, Singapore region) plus Render Postgres, defined in `render.yaml`. Database access goes through psycopg 3. Unit tests run on SQLite: the schema uses only portable column types (JSON rather than JSONB or ARRAY), so the same models and migrations work on both.
 
 Vercel-only hosting was rejected. The service needs a long-running poller and timers, and the live link must answer the evaluator with no cold start until 31 Jan.
 

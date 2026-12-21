@@ -28,22 +28,22 @@
 ## Day-by-day
 
 ### Day 1: Mon 21 / Tue 22 Dec. Foundations and a live skeleton
-- [ ] Create the public GitHub repo with README, ARCHITECTURE, PLAN and `.gitignore`. Copy in the pilot data. Add a gitleaks pre-commit hook.
-- [ ] Write `docs/discovery.md` (M1, at most 2 pages):
+- [x] Create the GitHub repo with README, ARCHITECTURE, PLAN and `.gitignore`. Copy in the pilot data. Add a gitleaks pre-commit hook and a CI scan. _(The repo is still private: make it public before submitting.)_
+- [x] Write `docs/discovery.md` (M1, at most 2 pages):
   - the users (NDR desk agent, desk lead, ops head, customer, courier, brand)
   - today's flow and its pain points
   - risks (double-booking, PII, promises, STOP, flaky TMS)
   - what is in and out of scope
   - success metrics (RTO 31% → < 24%, re-attempt success > 70%, median TTR < 2 h, ₹/rescue < 10, contact within 30 min)
-- [ ] Scaffold FastAPI, Postgres and Alembic with the data model from ARCHITECTURE §6.
-- [ ] TMS client (M2):
+- [x] Scaffold FastAPI, Postgres and Alembic with the data model from ARCHITECTURE §6. Migration up and down verified on Postgres 16.
+- [x] TMS client (M2). Verified against the real sandbox: all pages read, random 500s retried, no 429s.
   - a token bucket per key (30 rpm, writes have priority)
   - backoff with jitter on 5xx, timeouts and 429 (`Retry-After`)
   - a page walker
   - a fixed Idempotency-Key per write
   - no retry on 4xx
-- [ ] A **fake TMS** for tests that injects 500s, 429s and "commit then 500" (the lost acknowledgement).
-- [ ] Deploy the skeleton (always-on host and managed Postgres) and confirm `/healthz` works in incognito.
+- [x] A **fake TMS** for tests that injects 500s, 429s and "commit then 500" (the lost acknowledgement). 27 tests pass.
+- [ ] Deploy the skeleton (always-on host and managed Postgres) and confirm `/healthz` works in incognito. _(`render.yaml` and the Dockerfile are ready and the image is verified locally against Postgres. The Render Blueprint must be connected from your Render account.)_
 
 ### Day 2: Wed 23 Dec. The conversation engine
 - [ ] State machine (ARCHITECTURE §4) with persistence.
