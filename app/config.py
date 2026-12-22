@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     tms_rate_limit_per_minute: int = 30
     # Requests kept back for writes so the poller can never starve a booking.
     tms_write_reserve: int = 5
+    # Reads may not burst more than this many in any 60 * burst / limit seconds (12 s): spreads load so
+    # no reply waits ~60 s for the window to slide. 0 = no pacing.
+    tms_burst: int = 6
     tms_timeout_seconds: float = 10.0
 
     anthropic_api_key: str = ""

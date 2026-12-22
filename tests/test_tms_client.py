@@ -216,3 +216,27 @@ async def test_block_for_delays_next_acquire():
     limiter.block_for(7)
     await limiter.acquire("write")
     assert clock.now >= 1007
+
+
+async def test_pacing_bounds_every_wait_and_keeps_the_hard_cap():
+    clock = FakeClock()
+    limiter = SlidingWindowLimiter(limit=30, write_reserve=5, burst=6, clock=clock, sleep=clock.sleep)
+    stamps, waits = [], []
+    for _ in range(40):  # a burst of 40 reads, far above the 6-per-12-s pace
+        before = clock()
+        await limiter.acquire("read")
+        stamps.append(clock())
+        waits.append(clock() - before)
+    assert max(waits) <= 12.01  # without pacing, the 26th read would wait ~60 s
+    for i, t in enumerate(stamps):
+        assert sum(1 for u in stamps[i:] if u < t + 60) <= 25  # the read cap still holds
+        assert sum(1 for u in stamps[i:] if u < t + 12) <= 6
+
+
+async def test_writes_are_not_paced():
+    clock = FakeClock()
+    limiter = SlidingWindowLimiter(limit=30, write_reserve=5, burst=6, clock=clock, sleep=clock.sleep)
+    start = clock()
+    for _ in range(10):
+        await limiter.acquire("write")
+    assert clock() == start

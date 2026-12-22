@@ -61,7 +61,7 @@ def build_services(settings: Settings) -> Services:
 
     def tms_factory(api_key: str) -> TMSClient:
         limiter = limiter_for_key(api_key, limit=settings.tms_rate_limit_per_minute,
-                                  write_reserve=settings.tms_write_reserve)
+                                  write_reserve=settings.tms_write_reserve, burst=settings.tms_burst or None)
         return TMSClient(api_key, http=http, limiter=limiter, retry=RetryPolicy(**INTERACTIVE_RETRY))
 
     llm = None
