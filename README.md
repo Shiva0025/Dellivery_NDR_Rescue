@@ -2,7 +2,7 @@
 
 An AI agent that reaches every cash-on-delivery customer whose delivery failed (an **NDR**, non-delivery report) within 30 minutes. It chats with them in their language (English, Hindi, Hinglish, Tamil), agrees on a fix and writes that one outcome back to Dellivery's TMS before the parcel is sent back to the brand (**RTO**, return to origin). The fix can be a new delivery slot, a corrected address, a switch to prepaid or a confirmed return. The NDR desk watches every conversation live and can take any of them over.
 
-> Status: **Day 3 of 5**. The service now finds NDRs on its own: a poller plus the TMS webhook, with the opener sent on ingest. It also sends one reminder, hands silent customers to ops, and retries parked TMS writes in the background. A live eval harness runs the 300 pilot conversations against the real TMS sandbox (results below). Day 2 was the conversation engine and the eval endpoints; Day 1 was the TMS client, data model and deploy pipeline. See [`docs/PLAN.md`](docs/PLAN.md) for the 5-day plan, [`docs/discovery.md`](docs/discovery.md) for the discovery note and [`ARCHITECTURE.md`](ARCHITECTURE.md) for the design.
+> Status: **Day 3 of 5**. The service now finds NDRs on its own: a poller plus the TMS webhook, with the opener sent on ingest. It also sends one reminder, hands silent customers to ops, and retries parked TMS writes in the background. A live eval harness runs the 300 pilot conversations against the real TMS sandbox (results below). The deploy runs on free tiers (Render's free web service and Neon's free Postgres) with the agent on rules only. Day 2 was the conversation engine and the eval endpoints; Day 1 was the TMS client, data model and deploy pipeline. See [`docs/PLAN.md`](docs/PLAN.md) for the 5-day plan, [`docs/discovery.md`](docs/discovery.md) for the discovery note and [`ARCHITECTURE.md`](ARCHITECTURE.md) for the design.
 
 - **Live link:** _TBD (Day 1 deploy)_
 - **Submission deadline:** Sun 27 Dec 2026, 11:59 PM IST. The live link must stay up until 31 Jan 2027.
@@ -99,17 +99,25 @@ curl -s -X POST https://d2fx6o52qv8n2b.cloudfront.net/v1/sandbox/tenants \
 TMS_API_KEY=... python -m scripts.tms_smoke
 ```
 
-The Claude fallback is optional. Without `ANTHROPIC_API_KEY` the agent runs on rules only, which is how the tests and the 300-sample replay run. To try the fallback locally, put a key in `.env`. The app reads only that variable, so a CLI sign-in is not enough.
+The Claude fallback is optional, and it is **off on the live deploy** (`LLM_ENABLED=false` in `render.yaml`: there is no API budget). Without `ANTHROPIC_API_KEY` the agent runs on rules only, which is how the tests, the 300-sample replay and the live eval run. To try the fallback locally, put a key in `.env`. The app reads only that variable, so a CLI sign-in is not enough.
 
 All configuration is listed in [`.env.example`](.env.example). Never commit `.env`. It is in `.gitignore`, and gitleaks runs in pre-commit and in CI.
 
-### Deploy (Render)
+### Deploy (free: Render web service + Neon Postgres)
 
-1. In Render, go to **New → Blueprint** and pick this repo. [`render.yaml`](render.yaml) creates the Docker web service and the Postgres database, both in the Singapore region.
-2. Set the two secret env vars Render asks for: `TMS_API_KEY` and `ANTHROPIC_API_KEY`. `SESSION_SECRET` and `PII_HASH_SALT` are generated automatically. The blueprint sets `OPT_OUT_SCOPE=shipment`, because every sandbox NDR has the same phone number. With the production default, `phone`, one STOP would silence every test conversation.
-3. Every push to `main` redeploys. The container runs `alembic upgrade head` and then starts uvicorn. The health check is `/healthz`.
+1. **Database.** Create a free [Neon](https://neon.com) project in Singapore (`aws-ap-southeast-1`). In **Connect**, turn connection pooling off and copy the **direct** connection string (its host has no `-pooler`). Migrations need a direct connection, and one long-running app keeps its own small pool.
+2. **Web service.** In Render, go to **New → Blueprint** and pick this repo. [`render.yaml`](render.yaml) creates one free Docker web service in Singapore. Render asks for two secrets: `DATABASE_URL` (the Neon string) and `TMS_API_KEY`. `SESSION_SECRET` and `PII_HASH_SALT` are generated. The blueprint sets `OPT_OUT_SCOPE=shipment`, because every sandbox NDR has the same phone number; with the production default, `phone`, one STOP would silence every test conversation.
+3. **Keep it awake.** Set the repository variable `LIVE_URL` to the Render URL (**Settings → Secrets and variables → Actions → Variables**). [`keep-warm.yml`](.github/workflows/keep-warm.yml) then pings `/livez` every 10 minutes.
+4. Every push to `main` redeploys. The container runs `alembic upgrade head` and then starts uvicorn. Render's health check is `/livez`; `/healthz` also checks the database.
 
-The plans are paid on purpose. The free web plan sleeps after 15 min idle, which would stop the poller and give the evaluator a cold start. Free Postgres expires after 30 days, before the 31 Jan cut-off. Together they cost about $13/month: $7 for the starter web service and about $6 for `basic-256mb` Postgres.
+**Why free, and what it costs us:**
+
+| Limit | What we do about it |
+|---|---|
+| Render's free Postgres expires after 30 days, before the 31 Jan cut-off | The database is on Neon's free plan, which does not expire |
+| A free web service sleeps after 15 min without traffic: the first request then takes about a minute, and background jobs (poller, reminders) stop | The keep-warm ping. Render's 750 free hours a month cover one service around the clock (744 h in a 31-day month). GitHub can delay scheduled runs, so an occasional cold start is still possible; an external monitor on `/livez` every 5 minutes is more punctual |
+| Neon's free plan has 100 compute-hours a month; a database that never sleeps would use about 186 at the smallest size, then be suspended until the next month (`SQLSTATE 53000`) | The app is quiet when idle: pings and health checks never touch the database, the scheduler only looks when something can be due (plus one look an hour), and the poller remembers the NDRs it has handled |
+| No budget for an LLM | Rules only (`LLM_ENABLED=false`) |
 
 ### Test logins (planned)
 
@@ -168,6 +176,7 @@ data/           Synthetic pilot pack supplied by the organisers (ndr_events.json
 
 | Date | Tool | What it was used for | Human check |
 |---|---|---|---|
+| 2026-12-22 | Claude Code | Moved the deploy to free tiers after the budget went to zero: Render's free web service kept warm by a ping, Neon's free Postgres (Render's expires in 30 days), rules only. Set up the Neon CLI and project, ran the migrations on Postgres 18, and measured that an idle pooled connection does not keep Neon awake. Made the background jobs send no SQL when idle so the database can sleep within the free quota, with tests that count SQL statements. | Reviewed by me |
 | 2026-12-22 | Claude Code | Day 3: built the poller (feed order probed on the sandbox) and webhook ingestion, the reminder and no-reply handoff scheduler, background outbox retries with backoff and a lease, a background priority in the rate limiter, the merged timeline, the read-only conversation view, migration 0003, and the live eval harness with a shared judge. Wrote 60 holdout conversations before running them (85% on the first run), then fixed the 4 causes. A live run of the Docker image on Postgres with the poller on found a bug SQLite had hidden: ingest flushed a conversation before its NDR (foreign key violation). Fixed, and SQLite now enforces foreign keys so the tests catch it. Also fixed: webhook registration is retried after a failed boot, and the harness no longer scores a network outage on its own machine as a wrong answer. Added optional rate-limit pacing after one run showed ~57 s waits. A review by a second model showed that run had used a lower local limit (20) and that pacing let poller requests slow customer reads: pacing is now per priority, measured live (table in ARCHITECTURE.md) and off by default. 43 new tests (209 in total). | Reviewed by me |
 | 2026-12-22 | Claude Code | Reviewed the Day 1 code and fixed 12 bugs, each with a regression test: an opt-out blocked after an outcome, a crash when a conversation restarts, unescaped AWB paths, an asyncio lock tied to one event loop, connect timeouts treated as possibly committed, a pagination cap, AWB digits masked as phones, unmasked tracebacks, naive SQLite datetimes, a Decimal cost, no warning for default secrets, one HTTP client per request. Then built Day 2: rules NLU, templates, IST dates, state machine, outbox write-back, Claude fallback with structured output on masked text, eval endpoints, migration 0002 (checked on SQLite and Postgres 16) and 139 new tests, including the 300-sample replay. Ran 8 live conversations against the real sandbox. | Reviewed by me |
 | 2026-12-21 | Claude Code | Day 1: wrote the discovery note, the FastAPI skeleton, the data model and migration, the TMS client (limiter, backoff, idempotency), the fake TMS with fault injection and its tests, the Dockerfile and Render blueprint, and CI. Ran the client against the real sandbox. | Reviewed by me |

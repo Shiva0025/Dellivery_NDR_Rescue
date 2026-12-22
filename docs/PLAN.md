@@ -43,7 +43,7 @@
   - a fixed Idempotency-Key per write
   - no retry on 4xx
 - [x] A **fake TMS** for tests that injects 500s, 429s and "commit then 500" (the lost acknowledgement). 27 tests pass.
-- [ ] Deploy the skeleton (always-on host and managed Postgres) and confirm `/healthz` works in incognito. _(`render.yaml` and the Dockerfile are ready and the image is verified locally against Postgres. The Render Blueprint must be connected from your Render account.)_
+- [ ] Deploy the skeleton and confirm `/healthz` works in incognito. _(Free hosting since Day 3: `render.yaml` targets Render's free plan; the Neon project `dellivery-ndr-rescue` exists in Singapore and its migrations ran. The Render Blueprint must be connected from your Render account, with `DATABASE_URL` and `TMS_API_KEY`.)_
 
 ### Day 2: Wed 23 Dec. The conversation engine (done on Tue 22 Dec)
 - [x] Reviewed the Day 1 code and fixed 12 bugs, each with a regression test in `tests/test_day1_fixes.py`. Migration 0002 was checked on SQLite and Postgres 16.
@@ -76,7 +76,7 @@
 - [x] Extra: 60 holdout conversations with new phrasings, gold fixed before the first run: 51/60 (85%) at first. The 4 causes are fixed and the set is now a regression test, so it no longer measures unseen messages.
 
 ### Day 4: Fri 25 Dec. Ops console and customer chat
-- [ ] **Open, decide first:** the demo ingest window. With `INGEST_MAX_AGE_HOURS=24` and 2-minute reminders, a fresh sandbox key gave 381 web chats, all `HANDED_OFF` within minutes (a 2 h window gave 27). That would swamp the console and its metrics. Choose the window, or seed the demo on purpose, before building the console.
+- [ ] **Open, decide first:** the demo ingest window (the deploy uses 2 h for now). With `INGEST_MAX_AGE_HOURS=24` and 2-minute reminders, a fresh sandbox key gave 381 web chats, all `HANDED_OFF` within minutes (a 2 h window gave 27). That would swamp the console and its metrics. Choose the window, or seed the demo on purpose, before building the console.
 - [ ] Login with 2 test users and their roles.
 - [ ] Live shipment list with filters (SSE), conversation view, merged timeline and outbox status.
 - [ ] Takeover and release. Agent replies go through the safety filter. Manual action buttons use the same outbox.
@@ -134,9 +134,9 @@
    - a sample QA review of 5% of conversations
 
 ## Draft "What you built, in 3 lines" (≤ 600 chars)
-> A multilingual (EN/HI/Hinglish/Tamil) chat agent that reaches every Dellivery NDR customer within 30 min, agrees on a fix (new slot, pincode-checked address, prepaid, or confirmed RTO), and writes it exactly once to the flaky TMS, with idempotency keys, reconcile-on-lost-ack and a full timeline. FastAPI + Postgres + React ops console with live takeover and metrics; Claude only extracts intent from PII-masked text, and templated replies make discount promises impossible. Next: WhatsApp Business API, voice fallback, and outcome changes.
+> A multilingual (EN/HI/Hinglish/Tamil) chat agent that reaches every Dellivery NDR customer within 30 min, agrees on a fix (new slot, pincode-checked address, prepaid, or confirmed RTO), and writes it exactly once to the flaky TMS, with idempotency keys, reconcile-on-lost-ack and a full timeline. FastAPI + Postgres + React ops console with live takeover and metrics; rules-first NLU (an optional Claude fallback sees only PII-masked text), and templated replies make discount promises impossible. Next: WhatsApp Business API, voice fallback, and outcome changes.
 
 ## Open decisions (confirm before Day 1 coding)
 - Stack: Python/FastAPI + React (proposed), or a TypeScript-only stack.
-- Host: Render, Railway or Fly (needs an always-on plan until 31 Jan), with Postgres on Neon or Supabase.
+- Host: Render's free web service, kept awake by a 10-minute ping, with Neon's free Postgres (Render's free Postgres expires after 30 days). No budget, so the agent runs on rules only.
 - LLM: Opus 5.5 at low effort by default. Switch to Haiku 5.5 only if the eval shows equal accuracy.

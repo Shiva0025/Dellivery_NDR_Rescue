@@ -54,9 +54,9 @@ flowchart LR
 - **Front end:** React and Vite for the ops console and the customer chat, served as static files by FastAPI.
 - **Live updates:** Server-Sent Events (SSE).
 - **Background jobs:** the poller, reminder and outbox jobs run inside the same process (one asyncio worker loop, with a Postgres advisory lock so only one instance runs them).
-- **Deploy:** one always-on Docker container on Render (starter plan, Singapore region) plus Render Postgres, defined in `render.yaml`. Database access goes through psycopg 3. Unit tests run on SQLite: the schema uses only portable column types (JSON rather than JSONB or ARRAY), so the same models and migrations work on both.
+- **Deploy:** one Docker container on Render's free plan (Singapore), kept awake by a 10-minute ping to `/livez`, plus Neon's free Postgres (Singapore, Postgres 18) over a direct connection, defined in `render.yaml`. Render's own free Postgres expires after 30 days, before the deadline. Database access goes through psycopg 3. Unit tests run on SQLite: the schema uses only portable column types (JSON rather than JSONB or ARRAY), so the same models and migrations work on both.
 
-Vercel-only hosting was rejected. The service needs a long-running poller and timers, and the live link must answer the evaluator with no cold start until 31 Jan.
+Vercel-only hosting was rejected. The service needs a long-running poller and timers, and the live link must answer the evaluator until 31 Jan.
 
 ---
 
@@ -125,6 +125,10 @@ Tests inject a lost acknowledgement, a commit followed by 500s, and 6 straight 5
   
   Each job selects candidates first, then re-checks each one under the same conversation and NDR locks that a customer message takes, so a reply arriving at the same moment wins.
 - **Outbox worker.** A row still `PENDING` after the reply is retried with the **same key** after 1, 2, 4 and 8 minutes, then every 15 minutes. A new row carries a 2-minute lease, so the worker never races the request that is still sending it.
+- **Quiet when idle (free database).** Neon's free compute sleeps after 5 idle minutes and has 100 compute-hours a month, so an idle app must send no SQL:
+  - `/livez` (Render's health check and the keep-warm ping) never touches the database.
+  - The scheduler computes when the next write retry, reminder or handoff can be due and sends no SQL before then. Any finished `/api/` request and any ingest wakes it; with nothing due it still looks once an hour (about 15 compute-hours a month). A request that finishes during a pass makes the next tick look again.
+  - The poller keeps the NDRs that already have a conversation in memory, so polling an unchanged feed costs TMS requests only.
 - **Single instance.** The jobs run inside the one web process. Two instances would need a Postgres advisory lock around the loops; the unique outbox key would still prevent a double booking.
 
 ---
@@ -324,8 +328,9 @@ erDiagram
 | STOP scope | `OPT_OUT_SCOPE=phone` in production, `shipment` on the demo | Phone scope is what legal asks for. In the sandbox every NDR shares one phone, so phone scope would make one STOP silence every test |
 | Address city | Taken from the NDR, so only line1, landmark and pincode change | The sandbox pincode check returns no city. A customer who moves to another city's pincode keeps the old city text, so a human checks that case before dispatch |
 | Exact-once locks | One asyncio lock per conversation and per NDR, plus the DB unique key | A distributed lock needs Redis. One instance is enough for the pilot, and the unique key still covers several instances |
+| Hosting | Render free web service + Neon free Postgres, kept warm by a ping | A paid always-on plan (about $13/month) avoids cold starts and quotas, but there is no budget. The ping, and jobs that send no SQL when idle, keep both within their free limits |
 | Feed polling | Tail (page 1 and the last 2 pages) each minute, full sweep each 30 min | A full sweep every minute needs 41 requests, more than the 30-a-minute budget. A webhook alone drops events |
-| Backlog age | `INGEST_MAX_AGE_HOURS` (48; the demo deploy uses 24) | Contacting 4-day-old NDRs floods the ops queue with no-reply handoffs for parcels that are probably already going back |
+| Backlog age | `INGEST_MAX_AGE_HOURS` (48; the demo deploy uses 2) | Contacting 4-day-old NDRs floods the ops queue with no-reply handoffs for parcels that are probably already going back |
 | Reminder on eval conversations | Sent and stored, visible in `GET /api/eval/conversations/{id}` | The eval API has no push channel. The reply to the next message is never mixed with an old reminder |
 | Throughput per TMS key | About 3 TMS requests per conversation, so roughly 6 conversations a minute per key once the caller's own requests are counted | Queueing in our limiter beats a 429. Below the limit, replies take a fraction of a second |
 
