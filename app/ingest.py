@@ -99,18 +99,32 @@ async def ingest_event(svc: Services, api_key: str, tms: TMSClient, event: dict[
     return stats
 
 
-async def ingest_events(svc: Services, api_key: str, events: list[dict[str, Any]], *, source: str) -> IngestStats:
-    """Newest first: the freshest NDRs are closest to the 30-minute target."""
+async def ingest_events(svc: Services, api_key: str, events: list[dict[str, Any]], *, source: str,
+                        known: set[str] | None = None) -> IngestStats:
+    """Newest first: the freshest NDRs are closest to the 30-minute target.
+
+    `known` (the poller's memory) holds NDRs that already have a conversation. They are skipped without
+    a database query, so polling an unchanged feed never wakes a sleeping database.
+    """
     tms = svc.tms_factory(api_key)
     total = IngestStats()
     unique = {e.get("ndr_id"): e for e in events if e.get("ndr_id")}
     ordered = sorted(unique.values(), key=lambda e: parse_time(e.get("attempted_at")), reverse=True)
     for event in ordered:
+        if known is not None and event["ndr_id"] in known:
+            total.add(IngestStats(seen=1, known=1))
+            continue
         try:
-            total.add(await ingest_event(svc, api_key, tms, event, source=source, now=svc.clock()))
+            stats = await ingest_event(svc, api_key, tms, event, source=source, now=svc.clock())
         except Exception:  # one bad record must not stop the batch
             log.exception("could not ingest NDR %s", event.get("ndr_id"))
             total.errors += 1
+            continue
+        total.add(stats)
+        if known is not None and (stats.known or stats.contacted or stats.opted_out):
+            known.add(event["ndr_id"])  # it has a conversation now
+    if total.contacted or total.opted_out:
+        svc.wake_scheduler()  # new openers start the reminder clock
     return total
 
 
@@ -121,6 +135,7 @@ class Poller:
         self.svc = svc
         self.api_key = api_key
         self.last_full_sweep: datetime | None = None
+        self.known: set[str] = set()  # NDRs that have a conversation: skipped without a database query
 
     def _sweep_due(self, now: datetime) -> bool:
         return (self.last_full_sweep is None
@@ -136,7 +151,7 @@ class Poller:
         else:
             events = await self._tail(tms)
             source = "poll_tail"
-        stats = await ingest_events(self.svc, self.api_key, events, source=source)
+        stats = await ingest_events(self.svc, self.api_key, events, source=source, known=self.known)
         if stats.contacted or stats.errors:
             log.info("%s: %d seen, %d contacted, %d known, %d too old, %d opted out, %d errors", source, stats.seen,
                      stats.contacted, stats.known, stats.too_old, stats.opted_out, stats.errors)

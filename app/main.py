@@ -4,7 +4,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
@@ -48,9 +48,29 @@ app.include_router(eval_router)
 app.include_router(webhooks_router)
 
 
+@app.middleware("http")
+async def wake_scheduler_after_api_requests(request: Request, call_next):
+    """An API request may have created something that becomes due (a message, an outbox row).
+
+    The scheduler is woken after the response, when the request's data is committed. Health checks and
+    keep-warm pings never wake it, so an idle app lets the database sleep.
+    """
+    response = await call_next(request)
+    services = getattr(request.app.state, "services", None)
+    if services is not None and request.url.path.startswith("/api/"):
+        services.wake_scheduler()
+    return response
+
+
+@app.get("/livez")
+async def livez() -> dict[str, str]:
+    """Liveness without touching the database: Render's health check and keep-warm pings use this."""
+    return {"status": "ok", "version": __version__}
+
+
 @app.get("/healthz")
 async def healthz() -> JSONResponse:
-    """Liveness and readiness. Render's health check hits this path."""
+    """Readiness, including a database round trip. Wakes a sleeping database, so keep pings on /livez."""
     db_ok = True
     try:
         async with get_engine().connect() as conn:

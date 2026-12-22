@@ -18,7 +18,7 @@ import logging
 import uuid
 from datetime import datetime, timedelta
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 
 from app.agent.conversations import is_locally_opted_out, store_messages, turn_context
 from app.agent.engine import WAITING_STATES, Turn
@@ -33,17 +33,24 @@ log = logging.getLogger("jobs")
 
 BATCH = 200
 WEBHOOK_RETRY = timedelta(minutes=10)
+# With nothing due and no activity, the scheduler still looks once an hour (a safety net). Each look
+# wakes a sleeping Neon compute for its 5-minute timeout: about 15 CU-hours a month at 0.25 CU.
+IDLE_RECHECK = timedelta(minutes=60)
 
 
-def _silent_since(cutoff: datetime):
-    """The bot spoke last, before `cutoff`, and the customer has not answered since."""
+def _waiting_on_customer():
+    """The bot asked something, spoke last, and the customer has not answered since."""
     return and_(
         Conversation.state.in_(WAITING_STATES),
         Conversation.controller == "bot",
         Conversation.last_bot_at.is_not(None),
-        Conversation.last_bot_at <= cutoff,
         or_(Conversation.last_customer_at.is_(None), Conversation.last_customer_at < Conversation.last_bot_at),
     )
+
+
+def _silent_since(cutoff: datetime):
+    """Waiting on the customer since before `cutoff`."""
+    return and_(_waiting_on_customer(), Conversation.last_bot_at <= cutoff)
 
 
 async def _candidates(svc: Services, *conditions) -> list[tuple[uuid.UUID, str]]:
@@ -166,12 +173,38 @@ async def register_webhook(svc: Services) -> bool:
     return True
 
 
+async def next_due(svc: Services) -> datetime | None:
+    """The earliest moment a parked write, a reminder or a no-reply handoff can become due."""
+    s = svc.settings
+    async with svc.sessionmaker() as session:
+        write = (await session.execute(
+            select(func.min(OutboxWrite.next_try_at)).where(OutboxWrite.status == "PENDING"))).scalar()
+        remind = (await session.execute(select(func.min(Conversation.last_bot_at)).where(
+            _waiting_on_customer(), Conversation.reminder_at.is_(None)))).scalar()
+        hand = (await session.execute(select(func.min(Conversation.last_bot_at)).where(
+            _waiting_on_customer(), Conversation.reminder_at.is_not(None)))).scalar()
+    times = [write] if write else []
+    if remind:
+        times.append(remind + timedelta(minutes=s.reminder_after_minutes))
+    if hand:
+        times.append(hand + timedelta(minutes=s.handoff_after_reminder_minutes))
+    return min(times) if times else None
+
+
 async def scheduler_pass(svc: Services) -> dict[str, int]:
-    return {
+    """Run the jobs, unless nothing can be due yet: then the database is not touched at all."""
+    if svc.scheduler_due_at is not None and svc.clock() < svc.scheduler_due_at:
+        return {"writes_landed": 0, "reminders": 0, "handoffs": 0}
+    seq = svc.activity_seq
+    result = {
         "writes_landed": await retry_due_writes(svc),
         "reminders": await send_due_reminders(svc),
         "handoffs": await hand_off_silent(svc),
     }
+    due, recheck = await next_due(svc), svc.clock() + IDLE_RECHECK
+    # Something happened during this pass (a request finished, an NDR was ingested): look again next tick.
+    svc.scheduler_due_at = (min(due, recheck) if due else recheck) if svc.activity_seq == seq else None
+    return result
 
 
 class BackgroundWorker:

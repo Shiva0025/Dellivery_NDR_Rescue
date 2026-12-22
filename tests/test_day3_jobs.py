@@ -8,7 +8,14 @@ from datetime import timedelta
 from sqlalchemy import func, select
 
 from app.ingest import Poller, awb_from_webhook, ingest_awb, webhook_token, webhook_url
-from app.jobs import BackgroundWorker, hand_off_silent, register_webhook, retry_due_writes, send_due_reminders
+from app.jobs import (
+    BackgroundWorker,
+    hand_off_silent,
+    register_webhook,
+    retry_due_writes,
+    scheduler_pass,
+    send_due_reminders,
+)
 from app.models import Conversation, Message, OptOut, OutboxWrite, TimelineEvent
 from app.security import keyed_hash
 from app.tms.ratelimit import SlidingWindowLimiter
@@ -370,3 +377,85 @@ async def test_conversation_view_survives_a_tms_outage_and_respects_the_flag(age
     assert (await env.http.get("/api/eval/conversations/not-a-uuid")).status_code == 404
     env.services.settings.eval_endpoints_enabled = False
     assert (await env.http.get(f"/api/eval/conversations/{conv}")).status_code == 404
+
+
+# ------------------------------------------------------------------ idle app, sleeping database (Neon free plan)
+
+
+class SQLCounter:
+    """Counts SQL statements sent to the test database: the honest measure of "did this wake the database"."""
+
+    def __init__(self, env):
+        from sqlalchemy import event
+        self.n = 0
+        engine = env.services.sessionmaker.kw["bind"].sync_engine
+        event.listen(engine, "before_cursor_execute", self._count)
+
+    def _count(self, *_args, **_kw) -> None:
+        self.n += 1
+
+
+async def test_an_idle_scheduler_sends_no_sql_until_something_can_be_due(agent_env):
+    env = agent_env
+    sql = SQLCounter(env)
+    await scheduler_pass(env.services)  # first look after start-up: nothing anywhere
+    assert sql.n > 0 and env.services.scheduler_due_at is not None
+    sql.n = 0
+    for _ in range(59):
+        advance(env, 1)
+        await scheduler_pass(env.services)
+    assert sql.n == 0  # an hour of ticks without a single query: the database can sleep
+    advance(env, 2)
+    await scheduler_pass(env.services)
+    assert sql.n > 0  # the hourly safety look
+
+
+async def test_a_reminder_is_still_sent_on_time_without_any_other_activity(agent_env):
+    env = agent_env
+    env.services.settings.reminder_after_minutes = reminder_after = 30  # sooner than the hourly safety look
+    _, conv = await start(env)  # the request wakes the scheduler
+    await scheduler_pass(env.services)
+    assert env.services.scheduler_due_at == MONDAY_10_IST + timedelta(minutes=reminder_after)
+    sql = SQLCounter(env)
+    advance(env, reminder_after - 1)
+    await scheduler_pass(env.services)
+    assert sql.n == 0 and len(await bot_texts(env, conv)) == 1
+    advance(env, 2)
+    assert (await scheduler_pass(env.services))["reminders"] == 1
+    assert env.services.scheduler_due_at > env.services.clock()  # next: the no-reply handoff
+
+
+async def test_api_requests_wake_the_scheduler_and_liveness_pings_do_not(agent_env):
+    env = agent_env
+    await scheduler_pass(env.services)
+    assert env.services.scheduler_due_at is not None
+    sql = SQLCounter(env)
+    r = await env.http.get("/livez")
+    assert r.status_code == 200 and r.json()["status"] == "ok"
+    assert env.services.scheduler_due_at is not None and sql.n == 0  # no wake, no query
+    await start(env)
+    assert env.services.scheduler_due_at is None  # an API request: look on the next pass
+
+
+async def test_activity_during_a_pass_is_not_lost(agent_env, monkeypatch):
+    env = agent_env
+    import app.jobs as jobs
+
+    async def busy(svc):
+        svc.wake_scheduler()  # a request finished while the pass was running
+        return 0
+    monkeypatch.setattr(jobs, "send_due_reminders", busy)
+    await scheduler_pass(env.services)
+    assert env.services.scheduler_due_at is None
+
+
+async def test_polling_an_unchanged_feed_sends_no_sql(agent_env):
+    env = agent_env
+    for _ in range(5):
+        env.fake.add_ndr()
+    poller = Poller(env.services, own_key(env))
+    assert (await poller.run_once()).contacted == 8
+    sql = SQLCounter(env)
+    advance(env, 1)
+    again = await poller.run_once()
+    assert again.contacted == 0 and again.known == 8 and sql.n == 0

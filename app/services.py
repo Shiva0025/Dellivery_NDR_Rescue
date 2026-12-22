@@ -38,10 +38,20 @@ class Services:
     http: httpx.AsyncClient | None = None
     windows: dict[str, SlotWindow] = field(default_factory=dict)
     _locks: dict[str, asyncio.Lock] = field(default_factory=dict)
+    # The scheduler skips the database until this time, so an idle app lets the database sleep
+    # (Neon free plan). None = look on the next pass. Every finished API request and every ingest
+    # wakes it; `activity_seq` tells a pass that something happened while it was running.
+    scheduler_due_at: datetime | None = None
+    activity_seq: int = 0
 
     def __post_init__(self) -> None:
         if not self.windows:
             self.windows = parse_slot_windows(self.settings.slot_windows)
+
+    def wake_scheduler(self) -> None:
+        """Something may have become due (a message, an opener, an outbox row): look on the next pass."""
+        self.activity_seq += 1
+        self.scheduler_due_at = None
 
     def lock_for(self, key: str) -> asyncio.Lock:
         """One lock per conversation (and per NDR at start), so two quick "yes" messages cannot both write."""
