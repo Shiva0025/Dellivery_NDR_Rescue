@@ -240,3 +240,23 @@ async def test_writes_are_not_paced():
     for _ in range(10):
         await limiter.acquire("write")
     assert clock() == start
+
+
+async def test_pacing_never_lets_the_poller_slow_a_customer_read():
+    clock = FakeClock()
+    limiter = SlidingWindowLimiter(limit=30, write_reserve=5, burst=6, clock=clock, sleep=clock.sleep)
+    for _ in range(6):
+        await limiter.acquire("background")  # a sweep uses its whole burst
+    start = clock()
+    for _ in range(6):
+        await limiter.acquire("read")  # a customer's reads still go at once
+    assert clock() == start
+
+
+async def test_without_pacing_nothing_is_kept_per_priority():
+    clock = FakeClock()
+    limiter = SlidingWindowLimiter(limit=30, write_reserve=5, clock=clock, sleep=clock.sleep)
+    for _ in range(200):
+        await limiter.acquire("read")
+        await limiter.acquire("background")
+    assert all(len(q) == 0 for q in limiter._paced.values())  # no unbounded growth when burst is off

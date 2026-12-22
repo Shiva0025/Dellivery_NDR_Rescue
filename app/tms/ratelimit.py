@@ -7,12 +7,12 @@ The TMS allows 30 requests per minute per key. Three priorities share the window
   sweep always leaves room for interactive reads
 A 429 from the server blocks the key for its Retry-After time.
 
-Pacing (`burst`): a pure sliding window lets a burst use the whole minute's budget in two seconds,
-after which the next request waits almost a full minute. A live eval run showed exactly that: 3% of
-replies took ~57 s. With `burst=6`, reads and background requests are also limited to 6 in any
-`window * burst / limit` seconds (12 s for 30 a minute). Throughput is unchanged, but no single read
-waits more than ~12 s unless demand really exceeds the budget. Writes skip the pacing: a customer who
-just said "yes" is waiting, and the hard cap still applies.
+Pacing (`burst`, off by default): a pure sliding window lets a burst use the whole minute's budget
+in a few seconds, after which the next request waits for the window to slide. With `burst=N`, reads
+and background requests are each limited to N of their own kind in any `window * N / limit` seconds;
+each priority is paced only against itself and writes are never paced. Live runs (ARCHITECTURE.md)
+showed it trims the worst wait when one key is driven past its budget, but makes ordinary replies
+slower, so it is opt-in. The hard caps above always apply.
 """
 
 import asyncio
@@ -47,6 +47,7 @@ class SlidingWindowLimiter:
         self._clock = clock
         self._sleep = sleep
         self._stamps: deque[float] = deque()
+        self._paced: dict[str, deque[float]] = {"read": deque(), "background": deque()}
         self._blocked_until = 0.0
         # No asyncio.Lock: the check-and-append below has no await inside it, so on one event loop it
         # is already atomic. A lock would also bind to the first loop that used it, and this limiter
@@ -72,11 +73,17 @@ class SlidingWindowLimiter:
                 if len(self._stamps) >= cap:
                     # Wait until enough old requests fall out of the window to get below the cap.
                     wait = self._stamps[len(self._stamps) - cap] + self.window - now
-                if self.burst and priority != "write" and len(self._stamps) >= self.burst:
+                own = self._paced.get(priority)
+                if self.burst and own is not None:
                     span = self.window * self.burst / self.limit
-                    wait = max(wait, self._stamps[-self.burst] + span - now)
+                    while own and own[0] <= now - span:
+                        own.popleft()
+                    if len(own) >= self.burst:
+                        wait = max(wait, own[-self.burst] + span - now)
                 if wait <= 0:
                     self._stamps.append(now)
+                    if self.burst and own is not None:  # only kept (and pruned) when pacing is on
+                        own.append(now)
                     return
             await self._sleep(max(wait, 0.01))
 
