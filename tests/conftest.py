@@ -63,11 +63,11 @@ def make_client(fake_tms):
 from dataclasses import dataclass, field  # noqa: E402
 from datetime import UTC, datetime  # noqa: E402
 
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine  # noqa: E402
+from sqlalchemy.ext.asyncio import async_sessionmaker  # noqa: E402
 
 from app import models  # noqa: E402, F401  (registers the tables)
 from app.config import Settings  # noqa: E402
-from app.db import Base  # noqa: E402
+from app.db import Base, make_engine  # noqa: E402
 from app.services import Services  # noqa: E402
 
 # Monday 21 Dec 2026, 10:00 IST: tomorrow is Tuesday, so "kal" and "parso" are both bookable.
@@ -101,7 +101,7 @@ async def agent_env(tmp_path):
     """The real FastAPI app wired to a fake TMS, a temporary SQLite database and a fixed clock."""
     from app.main import app
 
-    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'agent.db'}")
+    engine = make_engine(f"sqlite+aiosqlite:///{tmp_path / 'agent.db'}")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     fake = FakeTMS(n_ndrs=3, today=MONDAY_10_IST.date())

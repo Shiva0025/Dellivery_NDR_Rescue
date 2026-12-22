@@ -56,6 +56,9 @@ async def upsert_tenant(session: AsyncSession, api_key: str, now: datetime) -> T
     if tenant is None:
         tenant = Tenant(id=tid, name="tms-tenant", tms_api_key_enc=encrypt(api_key), created_at=now)
         session.add(tenant)
+        # The models declare no relationship(), so SQLAlchemy does not order INSERTs by foreign key:
+        # parents are flushed as soon as they are created, before any child row is added.
+        await session.flush()
     return tenant
 
 
@@ -82,6 +85,7 @@ async def upsert_ndr(session: AsyncSession, event: dict[str, Any], tenant_id: st
     ndr.address = event.get("address") or {}
     ndr.items = event.get("items") or []
     ndr.tms_status = str(event.get("status") or "open")
+    await session.flush()  # the NDR row must exist before a conversation or event points at it
     return ndr
 
 

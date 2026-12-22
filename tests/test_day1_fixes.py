@@ -9,9 +9,9 @@ import httpx
 import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.db import Base
+from app.db import Base, make_engine
 from app.logging_setup import PIIMaskingFormatter, mask_pii
 from app.models import NDR, Conversation, LLMCall, OutboxWrite, Tenant
 from app.tms import TMSClient, TMSUnavailable
@@ -21,11 +21,12 @@ from tests.fake_tms import API_KEY
 
 @pytest.fixture
 async def session(tmp_path):
-    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'fix.db'}")
+    engine = make_engine(f"sqlite+aiosqlite:///{tmp_path / 'fix.db'}")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     async with async_sessionmaker(engine, expire_on_commit=False)() as s:
         s.add(Tenant(id="t1", name="t", tms_api_key_enc=b"x"))
+        await s.flush()  # no relationship() in the models, so parents are flushed before children
         s.add(NDR(ndr_id="N1", awb="A1", tenant_id="t1", brand="b", reason_code="r",
                   attempted_at=datetime(2026, 12, 21, tzinfo=UTC)))
         await s.commit()
