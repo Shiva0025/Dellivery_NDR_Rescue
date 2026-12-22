@@ -25,6 +25,9 @@ services:
         value: "2"
       - key: LLM_MODEL
         value: claude-opus-5-5
+      # Sandbox NDRs all share one phone number, so a STOP must only block that shipment here.
+      - key: OPT_OUT_SCOPE
+        value: shipment
       - key: TMS_API_KEY
         sync: false
       - key: ANTHROPIC_API_KEY

@@ -1,0 +1,625 @@
+"""The conversation state machine (ARCHITECTURE.md section 4).
+
+States: OPENED -> COLLECTING -> CONFIRMING -> RESOLVED, plus WRITE_PENDING, HANDED_OFF,
+CLOSED_POLITE, OPTED_OUT and SUPERSEDED.
+
+Each customer message is read (rules first, the LLM only if the rules understood nothing) and merged
+into a *draft outcome*: one of reattempt, address, prepaid or rto. The engine asks for what is
+missing, validates it (IST date window, Sunday, slot still open today, 6-digit and serviceable
+pincode), repeats the full outcome back, and writes to the TMS only after an explicit "yes".
+Corrections during confirmation ("no, evening instead") update the draft and confirm again, so the
+TMS only ever sees the final, corrected outcome, once.
+
+`state_data` (JSON on the conversation) holds the working memory:
+  {"pending": <question we are waiting on>, "draft": {...}, "pin_ok": <last serviceable pincode>}
+"""
+
+import copy
+import logging
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agent import templates as tpl
+from app.agent.dates import (
+    SLOTS,
+    SlotWindow,
+    bookable_days,
+    check_day,
+    next_bookable_day,
+    resolve_day_of_month,
+    resolve_offset,
+    resolve_weekday,
+    slot_available,
+    today_ist,
+)
+from app.agent.llm import LLMExtractor
+from app.agent.nlu import Parse, looks_like_address, parse_message
+from app.agent.writeback import WriteOutcome, perform_write
+from app.models import NDR, Conversation, LLMCall, OptOut, TimelineEvent
+from app.security import keyed_hash
+from app.tms import TMSAuthError, TMSClient, TMSRejected, TMSUnavailable
+
+log = logging.getLogger("agent.engine")
+
+ACTIVE_STATES = ("OPENED", "COLLECTING", "CONFIRMING", "WRITE_PENDING")
+OPENER_PENDING = {
+    "CUSTOMER_NOT_REACHABLE": "want",
+    "ADDRESS_ISSUE": "address",
+    "FUTURE_DELIVERY_REQUESTED": "day",
+    "CUSTOMER_REFUSED": "choice",
+    "COD_NOT_READY": "choice_cod",
+}
+MAX_UNCLEAR = 3
+MAX_OFF_TOPIC = 3
+
+
+@dataclass
+class TurnContext:
+    session: AsyncSession
+    tms: TMSClient
+    conv: Conversation
+    ndr: NDR
+    now: datetime
+    windows: dict[str, SlotWindow]
+    llm: LLMExtractor | None = None
+    opt_out_scope: str = "phone"
+
+
+def opt_out_subject(ndr: NDR, scope: str) -> str:
+    """The hash an opt-out is stored under: the phone (production) or the AWB (sandbox demo)."""
+    if scope == "phone" and ndr.phone_hash:
+        return ndr.phone_hash
+    return keyed_hash(f"awb:{ndr.awb}")
+
+
+class Turn:
+    """One bot turn: reads and updates the conversation, returns the messages to send."""
+
+    def __init__(self, ctx: TurnContext):
+        self.ctx = ctx
+        self.conv = ctx.conv
+        self.ndr = ctx.ndr
+        self.sd: dict[str, Any] = copy.deepcopy(ctx.conv.state_data or {})
+        self.draft: dict[str, Any] = self.sd.get("draft") or {}
+        self.out: list[str] = []
+
+    # ------------------------------------------------------------------ helpers
+
+    @property
+    def lang(self) -> str:
+        return self.conv.language if self.conv.language in tpl.LANGS else "en"
+
+    @property
+    def pending(self) -> str | None:
+        return self.sd.get("pending")
+
+    def say(self, key: str, **params: object) -> None:
+        self.out.append(tpl.render(key, self.lang, **params))
+
+    def event(self, type_: str, actor: str = "bot", **payload: object) -> None:
+        self.ctx.session.add(TimelineEvent(awb=self.ndr.awb, ndr_id=self.ndr.ndr_id, at=self.ctx.now,
+                                           type=type_, actor=actor, payload=dict(payload)))
+
+    def save(self) -> list[str]:
+        self.sd["draft"] = self.draft
+        self.conv.state_data = self.sd  # a new object, so SQLAlchemy sees the change
+        # Templates are whole sentences; send one chat message per turn.
+        return [" ".join(self.out)] if self.out else []
+
+    def _today(self) -> date:
+        return today_ist(self.ctx.now)
+
+    def day_text(self, iso: str) -> str:
+        return tpl.day_label(date.fromisoformat(iso), self._today(), self.lang)
+
+    def days_text(self) -> str:
+        days = bookable_days(self.ctx.now, self.ctx.windows)
+        return tpl.join_or([tpl.day_label(d, self._today(), self.lang) for d in days], self.lang)
+
+    def address_text(self) -> str:
+        city = (self.ndr.address or {}).get("city")
+        return tpl.address_text(self.draft["line1"], self.draft.get("landmark"), city, self.draft["pincode"], self.lang)
+
+    def item_text(self) -> str:
+        names = [f"{i.get('qty', 1)} x {i.get('name')}" if int(i.get("qty", 1) or 1) > 1 else str(i.get("name"))
+                 for i in (self.ndr.items or [])]
+        return ", ".join(names) or "-"
+
+    # ------------------------------------------------------------------ questions
+
+    def ask(self, pending: str) -> None:
+        """Ask the question for `pending` and remember that we are waiting on it."""
+        self.sd["pending"] = pending
+        if pending == "want":
+            self.say("ask.want")
+        elif pending == "choice":
+            self.say("ask.choice")
+        elif pending == "choice_cod":
+            self.say("ask.choice_cod")
+        elif pending == "address":
+            self.say("ask.address")
+        elif pending == "pincode":
+            self.say("ask.pincode_missing")
+        elif pending == "address_or_rto":
+            self.say("ask.address_or_rto")
+        elif pending == "day":
+            self.say("ask.day", days=self.days_text())
+        elif pending == "slot":
+            self._ask_slot()
+        elif pending == "confirm":
+            self._confirm_text()
+        elif pending == "change":
+            self.say("ask.change")
+        else:
+            self.sd["pending"] = "choice"
+            self.say("ask.choice")
+
+    def _ask_slot(self) -> None:
+        day = date.fromisoformat(self.draft["date"])
+        open_slots = [s for s in SLOTS if slot_available(day, s, self.ctx.now, self.ctx.windows)]
+        self.sd["pending"] = "slot"
+        self.say("ask.slot", day=self.day_text(self.draft["date"]),
+                 windows=tpl.windows_list(self.ctx.windows, self.lang, only=open_slots))
+
+    def _confirm_text(self) -> None:
+        action = self.draft.get("action")
+        self.sd["pending"] = "confirm"
+        if action == "reattempt":
+            self.say("confirm.reattempt", day=self.day_text(self.draft["date"]),
+                     window=tpl.window_phrase(self.ctx.windows[self.draft["slot"]], self.lang))
+        elif action == "address":
+            self.say("confirm.address", address=self.address_text())
+        elif action == "prepaid":
+            self.say("confirm.prepaid", amount=self.ndr.cod_amount)
+        elif action == "rto":
+            self.say("confirm.rto")
+
+    # ------------------------------------------------------------------ entry points
+
+    async def opener(self) -> list[str]:
+        reason = self.ndr.reason_code
+        key = f"opener.{reason}" if f"opener.{reason}" in tpl.T else "opener.default"
+        first_name = (self.ndr.customer_name or "").split(" ")[0] or "there"
+        self.say(key, name=first_name, brand=self.ndr.brand, item=self.item_text(), amount=self.ndr.cod_amount,
+                 days=self.days_text(), windows=tpl.windows_list(self.ctx.windows, self.lang))
+        self.sd["pending"] = OPENER_PENDING.get(reason, "choice")
+        self.event("CONTACTED", channel=self.conv.channel, language=self.lang)
+        return self.save()
+
+    async def handle(self, text: str) -> list[str]:
+        conv = self.conv
+        if conv.state in ("OPTED_OUT", "SUPERSEDED"):
+            return []  # never message an opted-out customer again
+        if conv.first_reply_at is None:
+            conv.first_reply_at = self.ctx.now
+            self.event("CUSTOMER_REPLIED", actor="customer")
+
+        p = parse_message(text)
+        if p.language:
+            conv.language = p.language
+
+        if "opt_out" in p.intents:
+            await self._opt_out()
+            return self.save()
+        if conv.controller == "human":
+            return self.save()  # an agent has taken over: the bot stays silent
+
+        if not p.understood and self.ctx.llm is not None and not looks_like_address(text):
+            p = await self._ask_llm(text, p)
+            if "opt_out" in p.intents:
+                await self._opt_out()
+                return self.save()
+
+        if conv.state == "CLOSED_POLITE":
+            if "human" in p.intents:
+                self._handoff("customer_asked_help")
+            elif self._actionable(p):
+                conv.state = "COLLECTING"
+                await self._dialogue(p)
+            return self.save()
+        if conv.state == "RESOLVED":
+            self._after_resolved(p)
+            return self.save()
+        if conv.state == "WRITE_PENDING":
+            await self._execute()
+            return self.save()
+
+        await self._dialogue(p)
+        return self.save()
+
+    # ------------------------------------------------------------------ the dialogue
+
+    @staticmethod
+    def _actionable(p: Parse) -> bool:
+        return bool(p.has_schedule or p.has_address or p.intents & {"reattempt", "address", "prepaid", "rto"})
+
+    async def _dialogue(self, p: Parse) -> None:
+        conv = self.conv
+        if "human" in p.intents:
+            self._handoff("customer_asked_human")
+            return
+        if "abuse" in p.intents and not self._actionable(p):
+            conv.state = "CLOSED_POLITE"
+            self.event("CLOSED_POLITE", reason="abuse")
+            self.say("close.abuse")
+            return
+        if "discount" in p.intents:
+            # Never promise a refund, discount or free delivery. Offer the real options instead.
+            self.event("NO_PROMISE", reason="discount_or_refund_requested")
+            self.say("nopromise")
+            self.sd["pending"] = "choice"
+            conv.state = "COLLECTING"
+            return
+        if "off_topic" in p.intents and not self._actionable(p):
+            conv.offtopic_count += 1
+            if conv.offtopic_count >= MAX_OFF_TOPIC:
+                self._handoff("off_topic_repeated")
+                return
+            self.say("redirect")
+            self.ask(self.pending or "choice")
+            return
+        if "item_question" in p.intents:
+            amount_part = (tpl.render("info.cod_amount", self.lang, amount=self.ndr.cod_amount)
+                           if (self.ndr.payment_mode or "").upper() == "COD" and self.ndr.cod_amount else "")
+            self.say("info.item", items=self.item_text(), amount_part=amount_part)
+            if not self._actionable(p) and not (p.yes or p.no):
+                self.ask(self.pending or "choice")
+                return
+
+        pending = self.pending
+        changed = self._merge(p)
+
+        if pending == "change" and not changed and not p.yes:
+            self._unclear()
+            return
+        if pending == "confirm" and self.draft.get("action"):
+            if changed:
+                await self._next_step()
+            elif p.yes:
+                await self._execute()
+            elif p.no:
+                self.say("ask.change")
+                self.sd["pending"] = "change"
+                conv.state = "COLLECTING"
+            else:
+                self._unclear()
+            return
+
+        if not self.draft.get("action"):
+            if p.yes and pending in ("want", "choice"):
+                self.draft["action"] = "reattempt"
+            elif p.no and pending in ("want", "day", "slot"):
+                if pending == "want":
+                    self.draft = {"action": "rto", "reason": "customer_refused"}
+                else:
+                    self.ask("want")
+                    return
+            elif "thanks" in p.intents or "greeting" in p.intents:
+                self.ask(pending or "choice")
+                return
+            else:
+                self._unclear()
+                return
+        await self._next_step()
+
+    def _requested_action(self, p: Parse) -> str | None:
+        if "rto" in p.intents:
+            return "rto"
+        if "address" in p.intents:
+            return "address"
+        if "prepaid" in p.intents:
+            return "prepaid"
+        if "reattempt" in p.intents or p.has_schedule:
+            return "reattempt"
+        return None
+
+    def _merge(self, p: Parse) -> bool:
+        """Fold what this message says into the draft. Returns True if the draft changed."""
+        before = copy.deepcopy(self.draft)
+        action = self._requested_action(p)
+        if action and action != self.draft.get("action"):
+            # A new outcome replaces the old draft; address details already given are kept.
+            kept = {k: v for k, v in self.draft.items() if k in ("line1", "landmark", "pincode", "bad_pincode")}
+            self.draft = {"action": action, **(kept if action == "address" else {})}
+        action = self.draft.get("action")
+        if action == "reattempt":
+            if p.too_far:
+                self.draft.pop("date", None)
+                self.draft["too_far"] = True
+            elif p.has_day:
+                day = self._resolve_day(p)
+                if day is not None:
+                    self.draft["date"] = day.isoformat()
+                    self.draft.pop("too_far", None)
+                else:
+                    self.draft["too_far"] = True
+            if p.slot:
+                self.draft["slot"] = p.slot
+        elif action == "address":
+            if p.line1:
+                self.draft["line1"] = p.line1
+                self.draft["landmark"] = p.landmark
+            elif p.landmark:
+                self.draft["landmark"] = p.landmark
+            if p.pincode:
+                self.draft["pincode"] = p.pincode
+                self.draft.pop("bad_pincode", None)
+            elif p.bad_pincode:
+                self.draft["bad_pincode"] = p.bad_pincode
+                self.draft.pop("pincode", None)
+        elif action == "rto":
+            if p.did_not_order or not self.draft.get("reason"):
+                self.draft["reason"] = "customer_did_not_order" if p.did_not_order else "customer_refused"
+        return self.draft != before
+
+    def _resolve_day(self, p: Parse) -> date | None:
+        if p.day_offset is not None:
+            return resolve_offset(p.day_offset, self.ctx.now)
+        if p.weekday is not None:
+            return resolve_weekday(p.weekday, self.ctx.now)
+        if p.day_of_month is not None:
+            return resolve_day_of_month(p.day_of_month, self.ctx.now)
+        return None
+
+    async def _next_step(self) -> None:
+        """Ask for what is missing, or repeat the complete outcome back for a yes."""
+        self.conv.state = "COLLECTING"
+        action = self.draft.get("action")
+        if action == "reattempt":
+            await self._next_reattempt()
+        elif action == "address":
+            await self._next_address()
+        elif action in ("prepaid", "rto"):
+            self.conv.state = "CONFIRMING"
+            self._confirm_text()
+
+    async def _next_reattempt(self) -> None:
+        now, windows = self.ctx.now, self.ctx.windows
+        days = bookable_days(now, windows)
+        if not days:
+            self._handoff("no_bookable_day")
+            return
+        if self.draft.pop("too_far", False):
+            self.say("info.too_far", last_day=tpl.day_label(days[-1], self._today(), self.lang))
+            self.ask("day")
+            return
+        if "date" not in self.draft:
+            self.ask("day")
+            return
+        day = date.fromisoformat(self.draft["date"])
+        verdict = check_day(day, now)
+        if verdict == "too_far":
+            self.draft.pop("date")
+            self.say("info.too_far", last_day=tpl.day_label(days[-1], self._today(), self.lang))
+            self.ask("day")
+            return
+        if verdict == "past":
+            self.draft.pop("date")
+            self.ask("day")
+            return
+        if verdict == "sunday":
+            shifted = next_bookable_day(day, now, windows)
+            if shifted is None:
+                self.draft.pop("date")
+                self.say("info.sunday")
+                self.ask("day")
+                return
+            self.say("info.sunday")
+            day = shifted
+            self.draft["date"] = day.isoformat()
+        slot = self.draft.get("slot")
+        if slot == "night":
+            self.draft.pop("slot")
+            first, last = windows["morning"], windows["evening"]
+            self.say("info.night", first=_hour_text(first.start_hour, self.lang),
+                     last=_hour_text(last.end_hour, self.lang))
+            self._ask_slot()
+            return
+        if slot is None:
+            self._ask_slot()
+            return
+        if not slot_available(day, slot, now, windows):
+            self.say("info.slot_passed", slot=tpl.slot_name(slot, self.lang))
+            if any(slot_available(day, s, now, windows) for s in SLOTS):
+                self.draft.pop("slot")
+                self._ask_slot()
+                return
+            nxt = next_bookable_day(day, now, windows)
+            if nxt is None:
+                self._handoff("no_bookable_day")
+                return
+            self.draft["date"] = nxt.isoformat()
+        self.conv.state = "CONFIRMING"
+        self._confirm_text()
+
+    async def _next_address(self) -> None:
+        d = self.draft
+        if d.get("bad_pincode") and not d.get("pincode"):
+            self.sd["pending"] = "pincode"
+            self.say("ask.pincode", pin=d["bad_pincode"])
+            return
+        if not d.get("line1") and not d.get("pincode"):
+            self.ask("address")
+            return
+        if not d.get("pincode"):
+            self.ask("pincode")
+            return
+        if not d.get("line1"):
+            self.sd["pending"] = "address"
+            self.say("ask.line1", pin=d["pincode"])
+            return
+        if self.sd.get("pin_ok") != d["pincode"]:
+            try:
+                check = await self.ctx.tms.check_pincode(d["pincode"])
+            except (TMSUnavailable, TMSRejected, TMSAuthError):
+                check = None  # cannot check right now; the TMS still rejects an unserviceable write
+            if check is not None and not (check.get("valid") and check.get("serviceable")):
+                self.event("PINCODE_REJECTED", pincode_valid=bool(check.get("valid")))
+                bad = d.pop("pincode")
+                if check.get("valid"):
+                    self.say("info.not_serviceable", pin=bad)
+                    self.ask("address_or_rto")
+                else:
+                    self.sd["pending"] = "pincode"
+                    self.say("ask.pincode", pin=bad)
+                return
+            if check is not None:
+                self.sd["pin_ok"] = d["pincode"]
+        self.conv.state = "CONFIRMING"
+        self._confirm_text()
+
+    # ------------------------------------------------------------------ outcomes
+
+    def _payload(self) -> dict[str, Any]:
+        d, action = self.draft, self.draft["action"]
+        if action == "reattempt":
+            return {"date": d["date"], "slot": d["slot"], "note": "Customer confirmed via NDR rescue chat"}
+        if action == "address":
+            return {"line1": d["line1"], "landmark": d.get("landmark") or "",
+                    "city": (self.ndr.address or {}).get("city") or "", "pincode": d["pincode"]}
+        if action == "rto":
+            return {"reason": d.get("reason", "customer_refused")}
+        return {}
+
+    async def _execute(self) -> None:
+        action = self.draft.get("action")
+        if not action:
+            self.ask(self.pending or "choice")
+            return
+        self.event("OUTCOME_CONFIRMED", actor="customer", action=action)
+        result = await perform_write(self.ctx.session, self.ctx.tms, self.ndr, action, self._payload(), self.ctx.now)
+        self._after_write(action, result)
+
+    def _after_write(self, action: str, result: WriteOutcome) -> None:
+        conv = self.conv
+        if result.status == "done":
+            conv.state, conv.final_outcome, conv.resolved_at = "RESOLVED", action, self.ctx.now
+            self.sd["pending"] = None
+            key, params = self._done_message(action, result.data or {})
+            self.say(key, **params)
+            self.event("RESOLVED", action=action)
+        elif result.status == "pending":
+            conv.state = "WRITE_PENDING"
+            self.say("pending.write")
+        elif result.status == "conflict":
+            self._handoff("outcome_conflict", key="resolved.change")
+        else:  # rejected by the TMS (4xx)
+            conv.state = "COLLECTING"
+            if result.code == "BAD_DATE":
+                self.draft.pop("date", None)
+                self.ask("day")
+            elif result.code == "BAD_SLOT":
+                self.draft.pop("slot", None)
+                self._ask_slot()
+            elif result.code == "NOT_SERVICEABLE":
+                self.say("info.not_serviceable", pin=self.draft.pop("pincode", ""))
+                self.ask("address_or_rto")
+            else:
+                self._handoff(f"tms_rejected_{result.code}")
+
+    def _done_message(self, action: str, data: dict[str, Any]) -> tuple[str, dict[str, object]]:
+        if action == "reattempt":
+            return ("done.reattempt", {"day": self.day_text(self.draft["date"]),
+                                       "window": tpl.window_phrase(self.ctx.windows[self.draft["slot"]], self.lang)})
+        if action == "address":
+            return ("done.address", {"address": self.address_text()})
+        if action == "prepaid":
+            link = data.get("payment_link") or f"https://pay.dellivery.example/{self.ndr.awb}"
+            self.draft["link"] = link
+            return ("done.prepaid", {"link": link})
+        return ("done.rto", {})
+
+    def _after_resolved(self, p: Parse) -> None:
+        final = self.conv.final_outcome
+        asked = self._requested_action(p)
+        new_details = p.has_schedule or p.has_address
+        if asked and (asked != final or new_details):
+            self._handoff("change_after_resolved", key="resolved.change")
+            return
+        if "item_question" in p.intents:
+            amount_part = (tpl.render("info.cod_amount", self.lang, amount=self.ndr.cod_amount)
+                           if (self.ndr.payment_mode or "").upper() == "COD" and self.ndr.cod_amount else "")
+            self.say("info.item", items=self.item_text(), amount_part=amount_part)
+            return
+        if "thanks" in p.intents:
+            self.say("thanks")
+            return
+        self.say("resolved.already", summary=self._summary())
+
+    def _summary(self) -> str:
+        final, d = self.conv.final_outcome, self.draft
+        if final == "reattempt" and d.get("date") and d.get("slot"):
+            return tpl.render("summary.reattempt", self.lang, day=self.day_text(d["date"]),
+                              window=tpl.window_phrase(self.ctx.windows[d["slot"]], self.lang))
+        if final == "address" and d.get("line1"):
+            return tpl.render("summary.address", self.lang, address=self.address_text())
+        if final == "prepaid":
+            return tpl.render("summary.prepaid", self.lang, link=d.get("link", ""))
+        return tpl.render("summary.rto", self.lang)
+
+    # ------------------------------------------------------------------ guard rails
+
+    def _unclear(self) -> None:
+        self.conv.unclear_count += 1
+        if self.conv.unclear_count >= MAX_UNCLEAR:
+            self._handoff("unclear_repeated")
+            return
+        self.say("clarify")
+        self.ask(self.pending or "choice")
+
+    def _handoff(self, reason: str, key: str = "handoff") -> None:
+        self.conv.state, self.conv.controller = "HANDED_OFF", "human"
+        self.event("HANDED_OFF", reason=reason)
+        self.say(key)
+
+    async def _opt_out(self) -> None:
+        """STOP: confirm once, record it, tell the TMS, and never message this customer again."""
+        conv, ndr, session = self.conv, self.ndr, self.ctx.session
+        subject = opt_out_subject(ndr, self.ctx.opt_out_scope)
+        existing = (await session.execute(select(OptOut).where(OptOut.subject_hash == subject))).scalar_one_or_none()
+        if existing is None:
+            session.add(OptOut(subject_hash=subject, scope=self.ctx.opt_out_scope, at=self.ctx.now,
+                               source="customer_stop"))
+        conv.state, conv.resolved_at = "OPTED_OUT", self.ctx.now
+        self.sd["pending"] = None
+        self.event("OPTED_OUT", actor="customer", scope=self.ctx.opt_out_scope)
+        await session.commit()
+        result = await perform_write(session, self.ctx.tms, ndr, "opt_out", {}, self.ctx.now)
+        if result.status != "done":
+            log.warning("opt-out for %s recorded locally; TMS write is %s", ndr.ndr_id, result.status)
+        self.say("done.optout")
+
+    async def _ask_llm(self, text: str, rules: Parse) -> Parse:
+        llm = self.ctx.llm
+        assert llm is not None
+        res = await llm.extract(text, customer_name=self.ndr.customer_name or "",
+                                bot_question=self.pending or "")
+        self.ctx.session.add(LLMCall(conversation_id=self.conv.id, model=res.model, input_tokens=res.input_tokens,
+                                     output_tokens=res.output_tokens, cache_read_tokens=res.cache_read_tokens,
+                                     cost_inr=res.cost_inr, latency_ms=res.latency_ms, created_at=self.ctx.now))
+        if res.parse is None:
+            return rules
+        merged = res.parse
+        merged.language = rules.language or merged.language
+        return merged
+
+
+def _hour_text(hour: int, lang: str) -> str:
+    if lang == "en":
+        return tpl._h12(hour)
+    unit = {"hinglish": "baje", "hi": "बजे", "ta": "மணி"}[lang]
+    return f"{tpl._h(hour)} {unit}"
+
+
+async def supersede_active(session: AsyncSession, ndr_id: str, now: datetime) -> None:
+    """A new conversation on the same NDR replaces any active one (a repeated eval start)."""
+    rows = (await session.execute(
+        select(Conversation).where(Conversation.ndr_id == ndr_id, Conversation.state.in_(ACTIVE_STATES))
+    )).scalars().all()
+    for row in rows:
+        row.state = "SUPERSEDED"
+        row.resolved_at = now

@@ -1,4 +1,4 @@
-"""FastAPI entry point. Day 1: health check and the app skeleton. Later days add routers here."""
+"""FastAPI entry point: health check, the eval API, and (later days) the console and web chat."""
 
 import logging
 from collections.abc import AsyncIterator
@@ -9,24 +9,33 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app import __version__
+from app.api.eval import router as eval_router
 from app.config import get_settings
 from app.db import get_engine
 from app.logging_setup import configure_logging
+from app.services import build_services
 
 log = logging.getLogger("app")
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     configure_logging()
     settings = get_settings()
     log.info("starting ndr-rescue %s env=%s eval_endpoints=%s", __version__, settings.app_env,
              settings.eval_endpoints_enabled)
+    if settings.app_env == "production" and settings.insecure_defaults():
+        log.warning("insecure default secrets in production: %s", ", ".join(settings.insecure_defaults()))
+    if getattr(app.state, "services", None) is None:
+        app.state.services = build_services(settings)
+    log.info("llm extractor: %s", "on" if app.state.services.llm else "off (rules only)")
     yield
+    await app.state.services.aclose()
     await get_engine().dispose()
 
 
 app = FastAPI(title="Dellivery NDR Rescue", version=__version__, lifespan=lifespan)
+app.include_router(eval_router)
 
 
 @app.get("/healthz")
