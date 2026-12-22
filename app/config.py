@@ -20,6 +20,16 @@ class Settings(BaseSettings):
 
     anthropic_api_key: str = ""
     llm_model: str = "claude-opus-5-5"
+    # The LLM is a fallback for messages the rules cannot read. Off = rules only (also the default
+    # when no Anthropic credentials are configured).
+    llm_enabled: bool = True
+    llm_timeout_seconds: float = 20.0
+    usd_to_inr: float = 85.0
+
+    # Who a STOP applies to. "phone": the customer's number, across every shipment (production intent).
+    # "shipment": this AWB only. The sandbox gives every NDR the same placeholder phone, so the demo
+    # deploy uses "shipment" or one STOP would silence every later test conversation.
+    opt_out_scope: str = "phone"
 
     eval_endpoints_enabled: bool = False
     reminder_after_minutes: int = 120
@@ -29,6 +39,11 @@ class Settings(BaseSettings):
 
     session_secret: str = "dev-only-change-me"
     pii_hash_salt: str = "dev-only-change-me"
+
+    def insecure_defaults(self) -> list[str]:
+        """Names of secrets still at their development default (logged as a warning in production)."""
+        return [name for name in ("session_secret", "pii_hash_salt")
+                if getattr(self, name) in ("dev-only-change-me", "change-me", "")]
 
     @property
     def async_database_url(self) -> str:

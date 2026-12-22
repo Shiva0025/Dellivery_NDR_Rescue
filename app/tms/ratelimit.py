@@ -34,7 +34,9 @@ class SlidingWindowLimiter:
         self._sleep = sleep
         self._stamps: deque[float] = deque()
         self._blocked_until = 0.0
-        self._lock = asyncio.Lock()
+        # No asyncio.Lock: the check-and-append below has no await inside it, so on one event loop it
+        # is already atomic. A lock would also bind to the first loop that used it, and this limiter
+        # is shared process-wide (tests and the app run different loops).
 
     def _cap(self, priority: Priority) -> int:
         return self.limit if priority == "write" else self.limit - self.write_reserve
@@ -42,19 +44,18 @@ class SlidingWindowLimiter:
     async def acquire(self, priority: Priority = "read") -> None:
         cap = self._cap(priority)
         while True:
-            async with self._lock:
-                now = self._clock()
-                while self._stamps and self._stamps[0] <= now - self.window:
-                    self._stamps.popleft()
-                if now < self._blocked_until:
-                    wait = self._blocked_until - now
-                elif len(self._stamps) < cap:
-                    self._stamps.append(now)
-                    return
-                else:
-                    # Wait until enough old requests fall out of the window to get below the cap.
-                    oldest_needed = self._stamps[len(self._stamps) - cap]
-                    wait = oldest_needed + self.window - now
+            now = self._clock()
+            while self._stamps and self._stamps[0] <= now - self.window:
+                self._stamps.popleft()
+            if now < self._blocked_until:
+                wait = self._blocked_until - now
+            elif len(self._stamps) < cap:
+                self._stamps.append(now)
+                return
+            else:
+                # Wait until enough old requests fall out of the window to get below the cap.
+                oldest_needed = self._stamps[len(self._stamps) - cap]
+                wait = oldest_needed + self.window - now
             await self._sleep(max(wait, 0.01))
 
     def block_for(self, seconds: float) -> None:

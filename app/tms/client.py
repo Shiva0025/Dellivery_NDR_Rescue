@@ -13,11 +13,13 @@ Guarantees (ARCHITECTURE.md sections 2 and 3):
 import asyncio
 import logging
 import random
+import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -28,6 +30,12 @@ log = logging.getLogger("tms")
 
 DEFAULT_BASE_URL = "https://d2fx6o52qv8n2b.cloudfront.net"
 MAX_PER_PAGE = 50
+PINCODE_RE = re.compile(r"[1-9]\d{5}")
+
+
+def _seg(value: str) -> str:
+    """Escape one URL path segment so an AWB like '../x' or 'a/b' cannot change the route."""
+    return quote(str(value), safe="")
 
 
 def idempotency_key(ndr_id: str, action: str, version: int = 1) -> str:
@@ -129,6 +137,9 @@ class TMSClient:
             await self._limiter.acquire(priority)
             try:
                 resp = await self._http.request(method, path, params=params, json=json, headers=headers)
+            except (httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
+                # No connection was made, so nothing was sent and nothing can have been applied.
+                last_problem = f"timeout ({type(exc).__name__})"
             except httpx.TimeoutException as exc:
                 # The request may have reached the server and been applied: a possible lost acknowledgement.
                 maybe_committed = maybe_committed or method != "GET"
@@ -194,7 +205,8 @@ class TMSClient:
             for event in body.get("data", []):
                 yield event
             seen_pages += 1
-            if max_pages is None and body.get("total") is not None:
+            if body.get("total") is not None:
+                # Recomputed on every page: new NDRs can arrive while we paginate and raise the total.
                 size = body.get("per_page") or MAX_PER_PAGE
                 max_pages = -(-int(body["total"]) // int(size)) + 1  # ceil, plus one spare page
             next_page = body.get("next_page")
@@ -212,11 +224,14 @@ class TMSClient:
         return data[0] if data else None
 
     async def get_shipment(self, awb: str) -> dict[str, Any]:
-        resp = await self._request("GET", f"/v1/shipments/{awb}", route="/v1/shipments/{awb}")
+        resp = await self._request("GET", f"/v1/shipments/{_seg(awb)}", route="/v1/shipments/{awb}")
         return resp.json()
 
     async def check_pincode(self, pincode: str) -> dict[str, Any]:
-        """Returns {pincode, valid, serviceable}."""
+        """Returns {pincode, valid, serviceable}. A malformed pincode is answered locally, without a call."""
+        pincode = str(pincode).strip()
+        if not PINCODE_RE.fullmatch(pincode):
+            return {"pincode": pincode, "valid": False, "serviceable": False}
         resp = await self._request("GET", f"/v1/pincodes/{pincode}", route="/v1/pincodes/{pin}")
         return resp.json()
 
@@ -224,7 +239,7 @@ class TMSClient:
 
     async def schedule_reattempt(self, awb: str, date: str, slot: str, note: str, *, key: str) -> WriteResult:
         return await self._write(
-            f"/v1/shipments/{awb}/reattempt", "/v1/shipments/{awb}/reattempt",
+            f"/v1/shipments/{_seg(awb)}/reattempt", "/v1/shipments/{awb}/reattempt",
             {"date": date, "slot": slot, "note": note}, key,
         )
 
@@ -232,20 +247,20 @@ class TMSClient:
         self, awb: str, *, line1: str, landmark: str, city: str, pincode: str, key: str
     ) -> WriteResult:
         return await self._write(
-            f"/v1/shipments/{awb}/address", "/v1/shipments/{awb}/address",
+            f"/v1/shipments/{_seg(awb)}/address", "/v1/shipments/{awb}/address",
             {"line1": line1, "landmark": landmark, "city": city, "pincode": pincode}, key,
         )
 
     async def switch_to_prepaid(self, awb: str, *, key: str) -> WriteResult:
         return await self._write(
-            f"/v1/shipments/{awb}/payment-mode", "/v1/shipments/{awb}/payment-mode", {"mode": "prepaid"}, key
+            f"/v1/shipments/{_seg(awb)}/payment-mode", "/v1/shipments/{awb}/payment-mode", {"mode": "prepaid"}, key
         )
 
     async def confirm_rto(self, awb: str, reason: str, *, key: str) -> WriteResult:
-        return await self._write(f"/v1/shipments/{awb}/rto", "/v1/shipments/{awb}/rto", {"reason": reason}, key)
+        return await self._write(f"/v1/shipments/{_seg(awb)}/rto", "/v1/shipments/{awb}/rto", {"reason": reason}, key)
 
     async def opt_out(self, awb: str, *, key: str) -> WriteResult:
-        return await self._write(f"/v1/shipments/{awb}/opt-out", "/v1/shipments/{awb}/opt-out", {}, key)
+        return await self._write(f"/v1/shipments/{_seg(awb)}/opt-out", "/v1/shipments/{awb}/opt-out", {}, key)
 
     async def register_webhook(self, url: str) -> dict[str, Any]:
         resp = await self._request("POST", "/v1/webhooks", route="/v1/webhooks", json={"url": url}, priority="write")

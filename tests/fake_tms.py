@@ -7,7 +7,10 @@ The fake copies the behaviour measured against the real sandbox on 2026-12-21:
 - a write with a NEW key is applied again, so a second REATTEMPT_SCHEDULED appears in the timeline
 - re-attempt dates must fall between today and today+3 (IST) and not on a Sunday; slots are
   morning, afternoon or evening
-- address writes to an unserviceable pincode return 422 NOT_SERVICEABLE
+- address writes to an unserviceable pincode return 422 NOT_SERVICEABLE (110001 and 999999 are
+  unserviceable on the sandbox)
+- an NDR found by ?awb= is returned even when closed; an outcome write closes it
+- a 4xx response is not stored under the idempotency key (the same key works once the body is fixed)
 
 FaultyTransport sits between the client and the fake and simulates the network:
   "500"             -> respond 500 without touching the fake
@@ -26,22 +29,24 @@ from fastapi.responses import JSONResponse
 
 IST = timezone(timedelta(hours=5, minutes=30))
 API_KEY = "tms_test_key"
-UNSERVICEABLE = {"999999"}
+UNSERVICEABLE = {"999999", "110001"}
 
 
-def make_ndr(i: int, reason: str = "CUSTOMER_NOT_REACHABLE") -> dict:
+def make_ndr(i: int, reason: str = "CUSTOMER_NOT_REACHABLE", brand: str = "Plum", city: str = "Delhi",
+             language: str | None = None, payment_mode: str = "COD") -> dict:
     return {
         "ndr_id": f"NDRTEST{i:05d}",
         "awb": f"DLVTEST{100000 + i}",
-        "brand": "Plum",
+        "status": "open",
+        "brand": brand,
         "reason_code": reason,
         "courier_remark": "Phone switched off, no answer at door",
         "attempt_no": 1,
         "attempted_at": "2026-12-21T05:00:00.000Z",
-        "payment_mode": "COD",
+        "payment_mode": payment_mode,
         "cod_amount": 499,
-        "customer": {"name": "Test Customer", "phone": "9000000000", "preferred_language": None},
-        "address": {"line1": "1, Test Street", "city": "Delhi", "pincode": "110001"},
+        "customer": {"name": "Test Customer", "phone": "9000000000", "preferred_language": language},
+        "address": {"line1": "1, Test Street", "city": city, "pincode": "110033"},
         "items": [{"sku": "SKU1", "name": "Kurta", "qty": 1}],
     }
 
@@ -50,20 +55,37 @@ class FakeTMS:
     def __init__(self, n_ndrs: int = 120, today: date | None = None):
         self.today = today or datetime.now(IST).date()
         self.ndrs = [make_ndr(i) for i in range(1, n_ndrs + 1)]
-        self.shipments = {
-            n["awb"]: {
-                "awb": n["awb"], "brand": n["brand"], "status": "NDR", "payment_mode": "COD",
-                "cod_amount": n["cod_amount"], "address": dict(n["address"]), "next_attempt": None,
-                "opted_out": False, "payment_link": None,
-                "timeline": [{"at": n["attempted_at"], "event": "DELIVERY_FAILED", "detail": n["reason_code"]}],
-            }
-            for n in self.ndrs
-        }
+        self.shipments: dict[str, dict] = {}
+        for n in self.ndrs:
+            self._add_shipment(n)
         self.idem: dict[str, tuple[int, dict]] = {}
         self.request_log: list[tuple[str, str]] = []
         self.app = self._build_app()
 
+    def _add_shipment(self, n: dict) -> None:
+        self.shipments[n["awb"]] = {
+            "awb": n["awb"], "brand": n["brand"], "status": "NDR", "payment_mode": n["payment_mode"],
+            "cod_amount": n["cod_amount"], "address": dict(n["address"]), "next_attempt": None,
+            "opted_out": False, "payment_link": None,
+            "timeline": [{"at": n["attempted_at"], "event": "DELIVERY_FAILED", "detail": n["reason_code"]}],
+        }
+
     # helpers used by tests
+    def add_ndr(self, reason: str = "CUSTOMER_NOT_REACHABLE", **kwargs) -> dict:
+        n = make_ndr(len(self.ndrs) + 1, reason, **kwargs)
+        self.ndrs.append(n)
+        self._add_shipment(n)
+        return n
+
+    def close_ndr(self, awb: str) -> None:
+        for n in self.ndrs:
+            if n["awb"] == awb:
+                n["status"] = "closed"
+
+    def writes(self, awb: str) -> list[dict]:
+        """Every outcome-changing event the TMS recorded for this AWB (the first one is the failed attempt)."""
+        return [e for e in self.shipments[awb]["timeline"] if e["event"] != "DELIVERY_FAILED"]
+
     def timeline_events(self, awb: str, event: str) -> list[dict]:
         return [e for e in self.shipments[awb]["timeline"] if e["event"] == event]
 
@@ -97,7 +119,10 @@ class FakeTMS:
 
         @app.get("/v1/ndr")
         async def list_ndr(status: str = "open", page: int = 1, per_page: int = 50, awb: str | None = None):
-            rows = [n for n in fake.ndrs if awb is None or n["awb"] == awb]
+            if awb is not None:
+                rows = [n for n in fake.ndrs if n["awb"] == awb]  # any status, like the sandbox
+            else:
+                rows = [n for n in fake.ndrs if n.get("status", "open") == status]
             per_page = max(1, min(per_page, 50))
             start = (page - 1) * per_page
             chunk = rows[start:start + per_page]
@@ -130,6 +155,7 @@ class FakeTMS:
                     return 422, {"error": {"code": "BAD_DATE", "message": f"date must be between {lo} and {hi}"}}
                 s = fake.shipments[awb]
                 s["status"] = "REATTEMPT_SCHEDULED"
+                fake.close_ndr(awb)
                 s["next_attempt"] = {"date": body["date"], "slot": slot}
                 detail = f"{body['date']} {slot}" + (f": {body['note']}" if body.get("note") else "")
                 s["timeline"].append({"at": datetime.now(IST).isoformat(), "event": "REATTEMPT_SCHEDULED",
@@ -145,6 +171,7 @@ class FakeTMS:
                     return 422, {"error": {"code": "NOT_SERVICEABLE", "message": "We do not deliver to this pincode"}}
                 s = fake.shipments[awb]
                 s["address"] = {k: body.get(k) for k in ("line1", "landmark", "city", "pincode")}
+                fake.close_ndr(awb)
                 s["timeline"].append({"at": datetime.now(IST).isoformat(), "event": "ADDRESS_UPDATED", "detail": pin})
                 return 200, fake._view(awb)
             return idempotent(idempotency_key, apply)
@@ -155,7 +182,8 @@ class FakeTMS:
                 s = fake.shipments[awb]
                 s["payment_mode"] = "PREPAID_PENDING"
                 s["payment_link"] = f"https://pay.dellivery.example/{awb}"
-                s["timeline"].append({"at": datetime.now(IST).isoformat(), "event": "PAYMENT_MODE_CHANGED",
+                fake.close_ndr(awb)
+                s["timeline"].append({"at": datetime.now(IST).isoformat(), "event": "PAYMENT_LINK_SENT",
                                       "detail": "prepaid"})
                 return 200, fake._view(awb)
             return idempotent(idempotency_key, apply)
@@ -165,6 +193,7 @@ class FakeTMS:
             def apply():
                 s = fake.shipments[awb]
                 s["status"] = "RTO_CONFIRMED"
+                fake.close_ndr(awb)
                 s["timeline"].append({"at": datetime.now(IST).isoformat(), "event": "RTO_CONFIRMED",
                                       "detail": body.get("reason", "")})
                 return 200, fake._view(awb)
@@ -174,6 +203,8 @@ class FakeTMS:
         async def opt_out(awb: str, idempotency_key: str | None = Header(default=None)):
             def apply():
                 fake.shipments[awb]["opted_out"] = True
+                fake.shipments[awb]["timeline"].append(
+                    {"at": datetime.now(IST).isoformat(), "event": "CUSTOMER_OPTED_OUT", "detail": ""})
                 return 200, fake._view(awb)
             return idempotent(idempotency_key, apply)
 

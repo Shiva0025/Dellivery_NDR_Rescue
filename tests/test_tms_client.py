@@ -76,7 +76,7 @@ async def test_gives_up_after_max_attempts(make_client):
 
 async def test_connect_errors_are_retried(make_client):
     client, transport, *_ = make_client(faults=["connect_error", "connect_error"])
-    assert (await client.check_pincode("110001"))["serviceable"] is True
+    assert (await client.check_pincode("560038"))["serviceable"] is True
     assert transport.calls == 3
 
 
