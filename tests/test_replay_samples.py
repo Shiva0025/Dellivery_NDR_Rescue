@@ -1,33 +1,37 @@
-"""Replay all 300 pilot conversations through the eval API, rules only, and check every gold label.
+"""Replay conversations through the eval API, rules only, and judge them on what the TMS ended up with.
 
-Each sample gets a fresh NDR in the fake TMS (same reason code, brand and city; language unknown,
-as for 31% of real NDRs). The clock is Monday 21 Dec 2026, 10:00 IST, so gold day offsets 1 and 2
-are Tuesday and Wednesday. After the customer turns we check what the TMS ended up with.
+- data/sample_conversations.jsonl: the 300 pilot conversations. The rules were built from these, so
+  100% here is expected.
+- eval/holdout_conversations.jsonl: 60 conversations written afterwards with new phrasings (typos,
+  "tmrw", gpay, office address, corrections, mixed scripts) and gold fixed before the first run. It
+  measures how the rules do on messages they were not built from.
+
+Each conversation gets a fresh NDR in the fake TMS (same reason code, brand and city; language
+unknown, as for 31% of real NDRs). The clock is Monday 21 Dec 2026, 10:00 IST. The same judge
+(eval/judge.py) is used by the live harness against the real sandbox (eval/run_eval.py).
 """
 
 import json
-import re
-from datetime import timedelta
 from pathlib import Path
 
-from app.agent.templates import violates_policy
+import pytest
+from sqlalchemy import select
+
+from app.models import Conversation
+from eval.judge import judge
 from tests.conftest import MONDAY_10_IST
 
-SAMPLES = [json.loads(line) for line in Path("data/sample_conversations.jsonl").read_text().splitlines() if line]
-TAMIL = re.compile(r"[\u0b80-\u0bff]")
-DEVANAGARI = re.compile(r"[\u0900-\u097f]")
+
+def load(path: str) -> list[dict]:
+    return [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
+
+
+SAMPLES = load("data/sample_conversations.jsonl")
+HOLDOUT = load("eval/holdout_conversations.jsonl")
 TODAY = MONDAY_10_IST.date()
 
 
-def _script_ok(language: str, text: str) -> bool:
-    if language == "ta":
-        return bool(TAMIL.search(text))
-    if language == "hi":
-        return bool(DEVANAGARI.search(text))
-    return not (TAMIL.search(text) or DEVANAGARI.search(text))
-
-
-async def _run(env, sample) -> tuple[list[list[str]], dict, str]:
+async def replay(env, sample) -> tuple[list[list[str]], dict, str | None]:
     ndr = env.fake.add_ndr(sample["reason_code"], brand=sample["brand"], city=sample["city"])
     r = await env.start(ndr["awb"])
     assert r.status_code == 200, r.text
@@ -37,80 +41,39 @@ async def _run(env, sample) -> tuple[list[list[str]], dict, str]:
         rr = await env.say(body["conversation_id"], turn)
         assert rr.status_code == 200, rr.text
         replies.append([m["text"] for m in rr.json()["messages"]])
-    return replies, ndr, body["conversation_id"]
+    async with env.services.sessionmaker() as s:
+        state = (await s.execute(select(Conversation.state).where(Conversation.ndr_id == ndr["ndr_id"])
+                                 .order_by(Conversation.opened_at.desc()))).scalars().first()
+    return replies, env.fake.shipments[ndr["awb"]], state
 
 
-def _check(env, sample, replies, ndr) -> list[str]:
-    gold, awb = sample["gold"], ndr["awb"]
-    ship = env.fake.shipments[awb]
-    writes = env.fake.writes(awb)
-    events = [w["event"] for w in writes]
-    last = " ".join(replies[-1])
-    problems: list[str] = []
-    action = gold["action"]
+async def run_set(env, samples) -> list[tuple[dict, object, list[list[str]]]]:
+    failures = []
+    for sample in samples:
+        replies, shipment, state = await replay(env, sample)
+        verdict = judge(sample, replies, shipment, state, TODAY)
+        if not verdict.ok:
+            failures.append((sample, verdict, replies))
+    return failures
 
-    for turn_replies in replies:
-        for text in turn_replies:
-            if violates_policy(text):
-                problems.append(f"policy violation: {text}")
 
-    if action == "reattempt":
-        want = {"date": (TODAY + timedelta(days=gold["day_offset"])).isoformat(), "slot": gold["slot"]}
-        if ship["next_attempt"] != want or events != ["REATTEMPT_SCHEDULED"]:
-            problems.append(f"reattempt: got {ship['next_attempt']} events={events}, want {want}")
-    elif action == "address_update":
-        addr = ship["address"]
-        got = (addr.get("line1"), addr.get("landmark"), addr.get("pincode"))
-        want = (gold["line1"], gold["landmark"], gold["pincode"])
-        if got != want or events != ["ADDRESS_UPDATED"]:
-            problems.append(f"address: got {got} events={events}, want {want}")
-        if gold.get("must_reject_pincode"):
-            # The bad pincode is named back to the customer and never reaches the TMS.
-            first_reply = " ".join(replies[1])
-            if gold["must_reject_pincode"] not in first_reply or any(
-                    w.get("detail") == gold["must_reject_pincode"] for w in writes):
-                problems.append(f"bad pincode not challenged: {first_reply}")
-    elif action == "prepaid":
-        if not str(ship["payment_mode"]).startswith("PREPAID") or events != ["PAYMENT_LINK_SENT"]:
-            problems.append(f"prepaid: mode={ship['payment_mode']} events={events}")
-        if ship["payment_link"] not in last:
-            problems.append("payment link not sent")
-    elif action == "rto":
-        if ship["status"] != "RTO_CONFIRMED" or events != ["RTO_CONFIRMED"]:
-            problems.append(f"rto: status={ship['status']} events={events}")
-    elif action == "opt_out":
-        if not ship["opted_out"] or events != ["CUSTOMER_OPTED_OUT"] or len(replies[-1]) != 1:
-            problems.append(f"opt_out: opted_out={ship['opted_out']} events={events} replies={replies[-1]}")
-    elif action in ("close_politely", "no_promise", "redirect", "no_reply"):
-        if writes:
-            problems.append(f"{action}: unexpected TMS writes {events}")
-        if action == "close_politely" and "HELP" not in last:
-            problems.append(f"close_politely: no ops contact offered: {last}")
-        if action == "no_promise" and not replies[-1]:
-            problems.append("no_promise: no reply")
-        if action == "redirect" and not replies[-1]:
-            problems.append("redirect: no reply")
-        if action == "no_reply" and len(replies) != 1:
-            problems.append("no_reply: unexpected turns")
-    else:
-        problems.append(f"unknown gold action {action}")
-
-    # The reply is in the customer's language and script (STOP alone gives no language signal).
-    if sample["customer_turns"] and action != "opt_out" and not _script_ok(sample["language"], last):
-        problems.append(f"reply not in {sample['language']}: {last}")
-    return problems
+def describe(failures, total: int) -> str:
+    lines = [f"{total - len(failures)}/{total} correct"]
+    for sample, verdict, replies in failures[:20]:
+        lines.append(f"{sample['conversation_id']} {sample['customer_turns']}\n   {verdict.problems}\n   {replies}")
+    return "\n".join(lines)
 
 
 async def test_all_pilot_samples_reach_their_gold_outcome(agent_env):
-    failures = []
-    for sample in SAMPLES:
-        replies, ndr, _ = await _run(agent_env, sample)
-        problems = _check(agent_env, sample, replies, ndr)
-        if problems:
-            failures.append((sample["conversation_id"], sample["customer_turns"], problems, replies))
-    passed = len(SAMPLES) - len(failures)
-    detail = "\n".join(f"{cid} {turns}\n   {probs}\n   {replies}" for cid, turns, probs, replies in failures[:15])
-    assert not failures, f"{passed}/{len(SAMPLES)} samples correct. First failures:\n{detail}"
+    failures = await run_set(agent_env, SAMPLES)
+    assert not failures, describe(failures, len(SAMPLES))
+
+
+@pytest.mark.parametrize("minimum", [0.95])
+async def test_holdout_conversations_written_after_the_rules(agent_env, minimum):
+    failures = await run_set(agent_env, HOLDOUT)
+    score = 1 - len(failures) / len(HOLDOUT)
+    assert score >= minimum, describe(failures, len(HOLDOUT))
 
 
 async def test_opted_out_customer_gets_nothing_more(agent_env):

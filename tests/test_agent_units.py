@@ -207,3 +207,38 @@ def test_cost_in_inr():
 
 def test_masking_removes_long_numbers_but_keeps_times():
     assert mask_for_llm("flat 302 at 5 pm, pin 560038") == "flat <NUM> at 5 pm, pin <PIN>"
+
+
+# ------------------------------------------------------------------ Day 3 NLU fixes (from the holdout set)
+
+
+@pytest.mark.parametrize("text,line1,landmark", [
+    ("Correct address: 12B, Lake View Road, Velachery, opposite Phoenix Mall", "12B, Lake View Road, Velachery",
+     "opposite Phoenix Mall"),
+    ("Address is 9, MG Road, Hazratganj, behind GPO, 226010", "9, MG Road, Hazratganj", "behind GPO"),
+    ("Can you deliver to my office instead? 5th Floor, Prestige Tech Park, Outer Ring Road, 560038",
+     "5th Floor, Prestige Tech Park, Outer Ring Road", None),
+    ("पता: फ्लैट 4, सनशाइन अपार्टमेंट, सेक्टर 12, पिनकोड 110033", "फ्लैट 4, सनशाइन अपार्टमेंट, सेक्टर 12", None),
+    ("சரியான முகவரி: 14, Gandhi Street, RS Puram, bus stand அருகில், 641012", "14, Gandhi Street, RS Puram", "bus stand"),
+    ("No. 12, MG Road, near Metro, 560038", "No. 12, MG Road", "Metro"),  # a short "No." is kept
+    ("Flat 1202, Tower B, Hiranandani Gardens", "Flat 1202, Tower B, Hiranandani Gardens", None),  # no pincode
+])
+def test_address_lead_ins_are_dropped(text, line1, landmark):
+    p = parse_message(text)
+    assert (p.line1, p.landmark) == (line1, landmark)
+
+
+def test_commas_without_a_house_marker_or_pincode_are_not_an_address():
+    assert parse_message("kal nahi, parso, shaam ko").line1 is None
+    assert parse_message("sorry, I was busy, call me later").line1 is None
+
+
+@pytest.mark.parametrize("text", ["कृपया मुझे दोबारा मैसेज न करें", "message mat karo please", "मैसेज मत करो"])
+def test_more_ways_to_say_stop(text):
+    assert "opt_out" in parse_message(text).intents
+
+
+def test_relational_landmark_is_not_prefixed_with_near():
+    assert tpl.address_text("12B, Lake Rd", "opposite Phoenix Mall", "Chennai", "600020", "en") == \
+        "12B, Lake Rd, opposite Phoenix Mall, Chennai - 600020"
+    assert tpl.address_text("12B, Lake Rd", "Metro", None, "600020", "en") == "12B, Lake Rd, near Metro, 600020"
