@@ -43,7 +43,7 @@
   - a fixed Idempotency-Key per write
   - no retry on 4xx
 - [x] A **fake TMS** for tests that injects 500s, 429s and "commit then 500" (the lost acknowledgement). 27 tests pass.
-- [ ] Deploy the skeleton and confirm `/healthz` works in incognito. _(Free hosting since Day 3: `render.yaml` targets Render's free plan; the Neon project `dellivery-ndr-rescue` exists in Singapore and its migrations ran. The Render Blueprint must be connected from your Render account, with `DATABASE_URL` and `TMS_API_KEY`.)_
+- [x] Deploy the skeleton and confirm `/healthz` works in incognito. _(Done on Day 3, on free tiers: Render web service at https://dellivery-ndr-rescue-n3be.onrender.com with Neon Postgres in Singapore, kept warm by `keep-warm.yml`. 20/20 eval conversations against the live URL.)_
 
 ### Day 2: Wed 23 Dec. The conversation engine (done on Tue 22 Dec)
 - [x] Reviewed the Day 1 code and fixed 12 bugs, each with a regression test in `tests/test_day1_fixes.py`. Migration 0002 was checked on SQLite and Postgres 16.

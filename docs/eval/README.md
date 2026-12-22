@@ -14,4 +14,5 @@ Pacing is now off by default. The comparison that led to that, on the same image
 | 0 | 1 key driven flat out, 20 conversations | 20/20 | 0.13 s | 1.1 s | 40.1 s |
 
 - [pilot-300-live-2026-12-22.md](pilot-300-live-2026-12-22.md): the 300 pilot conversations
+- [render-live-20-2026-12-22.md](render-live-20-2026-12-22.md): 20 pilot conversations against the **deployed** app (Render free + Neon, `TMS_BURST=0`): 20/20, median reply 0.32 s, p95 0.88 s
 - [holdout-60-live-2026-12-22.md](holdout-60-live-2026-12-22.md): the 60 holdout conversations (no longer blind: the first, blind run scored 51/60)

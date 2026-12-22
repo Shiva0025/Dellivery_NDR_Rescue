@@ -4,7 +4,7 @@ An AI agent that reaches every cash-on-delivery customer whose delivery failed (
 
 > Status: **Day 3 of 5**. The service now finds NDRs on its own: a poller plus the TMS webhook, with the opener sent on ingest. It also sends one reminder, hands silent customers to ops, and retries parked TMS writes in the background. A live eval harness runs the 300 pilot conversations against the real TMS sandbox (results below). The deploy runs on free tiers (Render's free web service and Neon's free Postgres) with the agent on rules only. Day 2 was the conversation engine and the eval endpoints; Day 1 was the TMS client, data model and deploy pipeline. See [`docs/PLAN.md`](docs/PLAN.md) for the 5-day plan, [`docs/discovery.md`](docs/discovery.md) for the discovery note and [`ARCHITECTURE.md`](ARCHITECTURE.md) for the design.
 
-- **Live link:** _TBD (Day 1 deploy)_
+- **Live link:** https://dellivery-ndr-rescue-n3be.onrender.com (health: [`/healthz`](https://dellivery-ndr-rescue-n3be.onrender.com/healthz); the eval API is enabled). Free Render instance with Neon Postgres, rules only. On the deployed app, 20 pilot conversations scored 20/20 (median reply 0.32 s)
 - **Submission deadline:** Sun 27 Dec 2026, 11:59 PM IST. The live link must stay up until 31 Jan 2027.
 
 ---
