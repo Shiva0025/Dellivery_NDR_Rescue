@@ -77,6 +77,9 @@ Vercel-only hosting was rejected. The service needs a long-running poller and ti
 | Prepaid | `{mode:"prepaid"}` sets `payment_mode: PREPAID_PENDING` and returns a `payment_link` | Send the link to the customer. Never mention discounts |
 | Shipment | `GET /v1/shipments/{awb}` returns `status, next_attempt, opted_out, timeline[]` | Used to **reconcile** after an ambiguous write and to merge the TMS timeline into ours |
 | Test data | `POST /v1/sandbox/ndr {reason_code, language, customer_name}` creates a fresh NDR | The eval harness creates one NDR per sample conversation |
+| Feed order (2026-12-22) | `?status=open` is in insertion order: new NDRs are added to the **last** page. Seeded NDRs have attempt times spread over the 4 days before the key was created | The poller reads page 1 (for `total`) and the last two pages each minute, and every page only every 30 min |
+| Closing | A re-attempt or an RTO closes the NDR. An address or payment-mode change leaves it `open` | Dedupe is on `ndr_id` plus "already has a conversation", never on the NDR status |
+| Webhook | `POST /v1/webhooks {url}` subscribes to `ndr.created`. The payload is undocumented and the TMS team says it drops events | The receiver only takes the AWB from the body and re-reads the NDR. Polling stays the source of truth |
 
 ---
 
@@ -99,6 +102,30 @@ The eval endpoint runs step 2 synchronously, so its reply is sent only after the
 - The Day 3 background worker will retry it without waiting for a message.
 
 Tests inject a lost acknowledgement, a commit followed by 500s, and 6 straight 500s. They also send two concurrent "yes" messages. Every case ends with exactly one `REATTEMPT_SCHEDULED` in the TMS.
+
+### Ingestion and background jobs (Day 3: `app/ingest.py`, `app/jobs.py`)
+
+- **Ingest = contact.** A new open NDR, younger than `INGEST_MAX_AGE_HOURS`, gets its opener in the same transaction that stores it (`NDR_INGESTED`, then `CONTACTED`). Newest first, which is what the 30-minute target needs.
+- **Opt-outs at ingest.** A backlog of 2,000 NDRs cannot afford a shipment read each, so ingest checks the local opt-out list, which holds every STOP this service has received. The eval start, which handles one conversation, also checks the TMS `opted_out` flag.
+- **Rate limit priorities.** Writes may use all 30 slots a minute, interactive reads 25, the poller 20. A full sweep can therefore hold at most 20 slots, which always leaves at least 5 a minute for customer reads and 5 more for writes. Writes still obey the hard cap of 30.
+- **Pacing (optional, off by default).** `TMS_BURST=N` also limits reads and poller requests to N of their own kind in any `60·N/30` s, so a burst cannot use a whole minute at once. Measured live on the same image at limit 30 (all runs 100% correct):
+
+  | `TMS_BURST` | Load | Median | p95 | Max | Replies > 30 s |
+  |---|---|---|---|---|---|
+  | 6 | 10 keys, 100 conversations | 0.14 s | 10.1 s | 11.3 s | 0 |
+  | 0 | 10 keys, 100 conversations | 0.13 s | 0.48 s | 0.76 s | 0 |
+  | 6 | 1 key driven flat out, 20 conversations | 0.12 s | 11.5 s | 18.3 s | 0 |
+  | 0 | 1 key driven flat out, 20 conversations | 0.13 s | 1.1 s | 40.1 s | 2 of 51 |
+
+  Pacing only helps when one key is pushed past its budget, and it slows every other case, so it is off. The tail that remains is about 40 s when a caller drives one key past 30 requests a minute (our ~3 TMS calls per conversation plus the caller's own). An earlier local run that saw 57 s waits used `TMS_RATE_LIMIT_PER_MINUTE=20`, a cap of only 15 reads.
+- **Scheduler, every 15 s:**
+  1. Retry due outbox rows.
+  2. Send due reminders.
+  3. Hand off silent conversations.
+  
+  Each job selects candidates first, then re-checks each one under the same conversation and NDR locks that a customer message takes, so a reply arriving at the same moment wins.
+- **Outbox worker.** A row still `PENDING` after the reply is retried with the **same key** after 1, 2, 4 and 8 minutes, then every 15 minutes. A new row carries a 2-minute lease, so the worker never races the request that is still sending it.
+- **Single instance.** The jobs run inside the one web process. Two instances would need a Postgres advisory lock around the loops; the unique outbox key would still prevent a double booking.
 
 ---
 
@@ -132,6 +159,10 @@ stateDiagram-v2
 Implementation notes (Day 2, `app/agent/engine.py`):
 - **Silent states.** `OPTED_OUT` and `SUPERSEDED` never reply. `SUPERSEDED` means a newer conversation exists on the same AWB. With `controller=human`, the bot is silent except for STOP.
 - **Handoff.** After 3 unclear or 3 off-topic messages, or when the customer writes HELP or asks for a person, the conversation is handed off.
+- **Reminder and no-reply handoff (Day 3).** While the bot is waiting on the customer, `REMINDER_AFTER_MINUTES` of silence brings **one** reminder, which repeats the open question (a pending confirmation is repeated, never assumed). `HANDOFF_AFTER_REMINDER_MINUTES` more of silence puts the conversation in the ops queue (`HANDED_OFF`, reason `no_reply`).
+  - Nothing is sent and nothing is written at that point.
+  - Unlike a HELP handoff, the bot keeps control, so a customer who replies late is still answered.
+  - The local opt-out list is checked before the reminder, so a STOP from the same phone number in another conversation blocks it.
 - **Several intents in one message.** Each part gets its own sentence, and all of them go in **one** outgoing message. For example, an item question plus a booking gives "Your order is Kurta, ₹499…" followed by "Confirm: tomorrow, evening…?".
 
 ### Opener by reason code (the first message always states why delivery failed)
@@ -293,6 +324,10 @@ erDiagram
 | STOP scope | `OPT_OUT_SCOPE=phone` in production, `shipment` on the demo | Phone scope is what legal asks for. In the sandbox every NDR shares one phone, so phone scope would make one STOP silence every test |
 | Address city | Taken from the NDR, so only line1, landmark and pincode change | The sandbox pincode check returns no city. A customer who moves to another city's pincode keeps the old city text, so a human checks that case before dispatch |
 | Exact-once locks | One asyncio lock per conversation and per NDR, plus the DB unique key | A distributed lock needs Redis. One instance is enough for the pilot, and the unique key still covers several instances |
+| Feed polling | Tail (page 1 and the last 2 pages) each minute, full sweep each 30 min | A full sweep every minute needs 41 requests, more than the 30-a-minute budget. A webhook alone drops events |
+| Backlog age | `INGEST_MAX_AGE_HOURS` (48; the demo deploy uses 24) | Contacting 4-day-old NDRs floods the ops queue with no-reply handoffs for parcels that are probably already going back |
+| Reminder on eval conversations | Sent and stored, visible in `GET /api/eval/conversations/{id}` | The eval API has no push channel. The reply to the next message is never mixed with an old reminder |
+| Throughput per TMS key | About 3 TMS requests per conversation, so roughly 6 conversations a minute per key once the caller's own requests are counted | Queueing in our limiter beats a 429. Below the limit, replies take a fraction of a second |
 
 ---
 

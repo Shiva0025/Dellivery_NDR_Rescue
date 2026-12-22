@@ -63,18 +63,20 @@
 - [x] Replay of all 300 samples through the eval API against the fake TMS on a fixed clock: 300/300 (`tests/test_replay_samples.py`).
 - [x] Live check: 8 scenarios against the real sandbox, plus the production Docker image on Postgres.
 
-### Day 3: Thu 24 Dec. Write-back, ingestion and the eval
-- [ ] Outbox with a unique key per NDR, reconcile-before-retry, and the eval path waiting synchronously (bounded) for write-back (M4).
-- [ ] Append-only timeline, merged with the TMS `timeline[]`.
-- [ ] Poller (all pages, dedupe) and a webhook receiver. The 30-min contact SLA is met by sending the opener on ingest.
-- [ ] Reminder and handoff scheduler. Opt-out flow (TMS plus local), confirmed once.
+### Day 3: Thu 24 Dec. Write-back, ingestion and the eval (done on Tue 22 Dec)
+- [x] Outbox with a unique key per NDR, reconcile-before-retry, and the eval path waiting synchronously (bounded) for write-back (M4).
+- [x] Append-only timeline, merged with the TMS `timeline[]`.
+- [x] Poller (all pages, dedupe) and a webhook receiver. The 30-min contact SLA is met by sending the opener on ingest.
+- [x] Reminder and handoff scheduler. Opt-out flow (TMS plus local), confirmed once.
   - The live deploy uses `REMINDER_AFTER_MINUTES=2` so the reminder can be seen.
   - The reminder and the handoff show up as timeline events.
   - Optional: a read-only `GET /api/eval/conversations/{id}`. It is an extra endpoint and leaves the required ones untouched.
-- [ ] **Eval harness (G1):** for each of the 300 samples, create an NDR with `POST /v1/sandbox/ndr` using the matching reason and language, drive `/api/eval`, then read the TMS shipment and compare it with gold. Spread the load over several tenant keys because of the 30 rpm limit. Output accuracy by action and language, a confusion table and ₹ per rescue.
-- [ ] Iterate on the failures until accuracy is ≥ 95%.
+- [x] **Eval harness (G1):** for each of the 300 samples, create an NDR with `POST /v1/sandbox/ndr` using the matching reason and language, drive `/api/eval`, then read the TMS shipment and compare it with gold. Spread the load over several tenant keys because of the 30 rpm limit. Output accuracy by action and language, a confusion table and ₹ per rescue.
+- [x] Iterate on the failures until accuracy is ≥ 95%. Live pilot run on the production image: 300/300 (rules only, LLM off), reply median 0.17 s ([report](eval/pilot-300-live-2026-12-22.md)).
+- [x] Extra: 60 holdout conversations with new phrasings, gold fixed before the first run: 51/60 (85%) at first. The 4 causes are fixed and the set is now a regression test, so it no longer measures unseen messages.
 
 ### Day 4: Fri 25 Dec. Ops console and customer chat
+- [ ] **Open, decide first:** the demo ingest window. With `INGEST_MAX_AGE_HOURS=24` and 2-minute reminders, a fresh sandbox key gave 381 web chats, all `HANDED_OFF` within minutes (a 2 h window gave 27). That would swamp the console and its metrics. Choose the window, or seed the demo on purpose, before building the console.
 - [ ] Login with 2 test users and their roles.
 - [ ] Live shipment list with filters (SSE), conversation view, merged timeline and outbox status.
 - [ ] Takeover and release. Agent replies go through the safety filter. Manual action buttons use the same outbox.

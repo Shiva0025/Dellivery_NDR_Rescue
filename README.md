@@ -2,7 +2,7 @@
 
 An AI agent that reaches every cash-on-delivery customer whose delivery failed (an **NDR**, non-delivery report) within 30 minutes. It chats with them in their language (English, Hindi, Hinglish, Tamil), agrees on a fix and writes that one outcome back to Dellivery's TMS before the parcel is sent back to the brand (**RTO**, return to origin). The fix can be a new delivery slot, a corrected address, a switch to prepaid or a confirmed return. The NDR desk watches every conversation live and can take any of them over.
 
-> Status: **Day 2 of 5**. The conversation engine (4 languages, rules first, Claude as a masked fallback), exactly-once write-back and the two eval endpoints are done. Replayed against the fake TMS on a fixed clock, all 300 pilot conversations reach their gold outcome. Day 1 was the TMS client, data model, health check and deploy pipeline. See [`docs/PLAN.md`](docs/PLAN.md) for the 5-day plan, [`docs/discovery.md`](docs/discovery.md) for the discovery note and [`ARCHITECTURE.md`](ARCHITECTURE.md) for the design.
+> Status: **Day 3 of 5**. The service now finds NDRs on its own: a poller plus the TMS webhook, with the opener sent on ingest. It also sends one reminder, hands silent customers to ops, and retries parked TMS writes in the background. A live eval harness runs the 300 pilot conversations against the real TMS sandbox (results below). Day 2 was the conversation engine and the eval endpoints; Day 1 was the TMS client, data model and deploy pipeline. See [`docs/PLAN.md`](docs/PLAN.md) for the 5-day plan, [`docs/discovery.md`](docs/discovery.md) for the discovery note and [`ARCHITECTURE.md`](ARCHITECTURE.md) for the design.
 
 - **Live link:** _TBD (Day 1 deploy)_
 - **Submission deadline:** Sun 27 Dec 2026, 11:59 PM IST. The live link must stay up until 31 Jan 2027.
@@ -58,6 +58,13 @@ Enabled only when `EVAL_ENDPOINTS_ENABLED=true`.
 
 Errors: an unknown AWB or conversation id returns `404`, a wrong `tms_api_key` returns `401`, and a TMS that stays down while the conversation starts returns `503`. Once the customer has confirmed, a TMS outage does **not** become an error. The reply says the booking is being confirmed, and the same outbox row is retried on the next message, so the TMS still ends up with exactly one write. Starting again on the same AWB opens a new conversation and silences the old one. An opted-out customer gets an empty `messages` list.
 
+Two more routes were added; the required ones are unchanged:
+
+| Method & path | What it is for |
+|---|---|
+| `GET /api/eval/conversations/{id}` | Read-only view, also behind `EVAL_ENDPOINTS_ENABLED`: the full transcript (including a reminder sent while the customer was silent), the state, the LLM cost, and one timeline merging our events with the TMS `timeline[]`. `?timeline=false` skips the TMS call. |
+| `POST /api/webhooks/tms/{token}` | TMS `ndr.created` webhook, registered at start-up when `TMS_API_KEY` and a public URL are set. The body only names an AWB; the NDR is always re-read from the TMS with our own key. |
+
 Example (sandbox key from below):
 
 ```bash
@@ -81,7 +88,7 @@ pip install -r requirements-dev.txt
 pre-commit install                      # gitleaks and ruff run on every commit
 alembic upgrade head
 uvicorn app.main:app --reload           # http://localhost:8000/healthz
-pytest -q                               # 166 tests, no network: fault injection, flows, 300-sample replay
+pytest -q                               # 209 tests, no network: fault injection, flows, jobs, 300 + 60 replays
 ```
 
 To get a TMS sandbox key and smoke-test the real sandbox (read-only, walks all pages under the rate limit):
@@ -118,12 +125,12 @@ The plans are paid on purpose. The free web plan sleeps after 15 min idle, which
 | ID | Requirement | Status |
 |---|---|---|
 | M1 | Discovery note (`docs/discovery.md`) | ✅ done |
-| M2 | Reliable TMS integration (pagination, 30 rpm, backoff, idempotency) | ✅ client done and tested against the fake TMS and the real sandbox. The outbox and reconcile are Day 3. |
-| M3 | Multilingual agent (en / hi / hinglish / ta), confirm, one reminder, polite close | 🟡 agent done: an opener for each reason code, the customer's language and script, confirm before every write, corrections, IST dates (no Sundays, 3 days ahead, a concrete time window), polite close on abuse. The no-reply reminder is Day 3. |
-| M4 | Write-back plus a chronological timeline for each shipment | 🟡 write-back done: an outbox with one outcome per NDR, a fixed idempotency key, and a check of the shipment before any retry (tested with lost acknowledgements). Timeline events are written. The merged view is Day 4. |
+| M2 | Reliable TMS integration (pagination, 30 rpm, backoff, idempotency) | ✅ client, outbox and reconcile, tested against the fake TMS and the real sandbox. The poller reads every page at start-up and every 30 min, and otherwise only the last pages (about 3 requests a minute), at a lower priority than customer traffic. |
+| M3 | Multilingual agent (en / hi / hinglish / ta), confirm, one reminder, polite close | 🟡 agent done: an opener for each reason code, the customer's language and script, confirm before every write, corrections, IST dates (no Sundays, 3 days ahead, a concrete time window), polite close on abuse. One reminder after `REMINDER_AFTER_MINUTES` of silence, then a handoff to ops; nothing is ever written on silence. |
+| M4 | Write-back plus a chronological timeline for each shipment | 🟡 write-back done: an outbox with one outcome per NDR, a fixed idempotency key, and a check of the shipment before any retry (tested with lost acknowledgements). A write still pending after the reply is retried in the background with the same key and the customer is told the result. One merged, chronological timeline per shipment (ours plus the TMS `timeline[]`). |
 | M5 | Ops console: list, filters, conversation view, takeover, metrics | ⬜ Day 4. Takeover (`controller=human`) already silences the bot. |
 | M6 | PII masking, no false promises, STOP opt-out | ✅ logs masked (tracebacks included), only masked text goes to Claude and never address text, replies come only from templates with a banned-promise filter, STOP is honoured in every state |
-| G1 | Eval harness on the 300 sample conversations, plus INR per rescue | 🟡 replay against the fake TMS: **300/300** (rules only, ₹0 per rescue). The live-sandbox harness and the cost report are Day 3. |
+| G1 | Eval harness on the 300 sample conversations, plus INR per rescue | ✅ `eval/run_eval.py` against the real sandbox, through the production Docker image on Postgres: **300/300** (rules only: LLM off, 0 calls, so ₹0 per saved shipment; 183 shipments saved). Holdout of 60 conversations written later: 60/60 live now, but **51/60 (85%) on the first, blind run**: the fixes were made against it, so 85% is the honest figure for unseen phrasing. Reports in [`docs/eval/`](docs/eval/). |
 | G2 | Brand settings: tone, allowed actions, languages | ⬜ Day 4 |
 | Bonus | Pincode coverage check · replies in Tamil and Hindi script · (stretch) voice call after no reply | 🟡 coverage check (`serviceable`) and Tamil and Hindi script are done. Voice is a stretch goal. |
 
@@ -142,9 +149,11 @@ app/            FastAPI backend
                   writeback.py exactly-once outbox · conversations.py start / post a message
   api/eval.py   The two required /api/eval endpoints                                    (Day 2)
   security.py   Fernet encryption of tenant keys and phones, keyed hashes                (Day 2)
-  ingest/       Poller and webhook                                                       (Day 3)
+  ingest.py     NDR poller (tail + full sweep) and webhook ingestion; opener on ingest     (Day 3)
+  jobs.py       Background loops: reminder, no-reply handoff, outbox retries, poller      (Day 3)
+  api/webhooks.py  TMS webhook receiver                                                  (Day 3)
 web/            Ops console and customer web chat (React + Vite)                        (Day 4)
-eval/           Harness that replays the 300 sample conversations against /api/eval     (Day 3)
+eval/           Live harness (run_eval.py), the shared judge, and 60 holdout conversations (Day 3)
 scripts/        tms_smoke.py: a read-only check against the real sandbox
 tests/          Unit and integration tests, including a fake TMS with fault injection
 docs/           discovery.md, PLAN.md, runbook.md
@@ -159,6 +168,7 @@ data/           Synthetic pilot pack supplied by the organisers (ndr_events.json
 
 | Date | Tool | What it was used for | Human check |
 |---|---|---|---|
+| 2026-12-22 | Claude Code | Day 3: built the poller (feed order probed on the sandbox) and webhook ingestion, the reminder and no-reply handoff scheduler, background outbox retries with backoff and a lease, a background priority in the rate limiter, the merged timeline, the read-only conversation view, migration 0003, and the live eval harness with a shared judge. Wrote 60 holdout conversations before running them (85% on the first run), then fixed the 4 causes. A live run of the Docker image on Postgres with the poller on found a bug SQLite had hidden: ingest flushed a conversation before its NDR (foreign key violation). Fixed, and SQLite now enforces foreign keys so the tests catch it. Also fixed: webhook registration is retried after a failed boot, and the harness no longer scores a network outage on its own machine as a wrong answer. Added optional rate-limit pacing after one run showed ~57 s waits. A review by a second model showed that run had used a lower local limit (20) and that pacing let poller requests slow customer reads: pacing is now per priority, measured live (table in ARCHITECTURE.md) and off by default. 43 new tests (209 in total). | Reviewed by me |
 | 2026-12-22 | Claude Code | Reviewed the Day 1 code and fixed 12 bugs, each with a regression test: an opt-out blocked after an outcome, a crash when a conversation restarts, unescaped AWB paths, an asyncio lock tied to one event loop, connect timeouts treated as possibly committed, a pagination cap, AWB digits masked as phones, unmasked tracebacks, naive SQLite datetimes, a Decimal cost, no warning for default secrets, one HTTP client per request. Then built Day 2: rules NLU, templates, IST dates, state machine, outbox write-back, Claude fallback with structured output on masked text, eval endpoints, migration 0002 (checked on SQLite and Postgres 16) and 139 new tests, including the 300-sample replay. Ran 8 live conversations against the real sandbox. | Reviewed by me |
 | 2026-12-21 | Claude Code | Day 1: wrote the discovery note, the FastAPI skeleton, the data model and migration, the TMS client (limiter, backoff, idempotency), the fake TMS with fault injection and its tests, the Dockerfile and Render blueprint, and CI. Ran the client against the real sandbox. | Reviewed by me |
 | 2026-12-21 | Claude Code | Checked the plan against the problem PDF and fixed 8 gaps (metric wording, slot windows, openers, demo script). | Reviewed by me |
