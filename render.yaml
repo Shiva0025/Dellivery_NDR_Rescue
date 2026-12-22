@@ -1,50 +1,47 @@
 # Render Blueprint: New > Blueprint, then pick this repo.
-# Plans: the web service must be always-on (starter) because the NDR poller and reminder timers run
-# in-process, and the evaluator's requests must not hit a cold start. Free Postgres expires after
-# 30 days, before the 31 Jan deadline, so the database uses a paid plan.
+# Free hosting, no budget: a free Render web service and a free Neon Postgres database.
+# - Render's own free Postgres expires after 30 days, before the 31 Jan deadline, so the database is
+#   on Neon (free plan: no expiry; it sleeps after 5 idle minutes). When Render asks for DATABASE_URL,
+#   paste Neon's *direct* connection string (host without "-pooler"; migrations need it).
+# - A free web service sleeps after 15 minutes without traffic and takes about a minute to wake.
+#   .github/workflows/keep-warm.yml pings /livez every 10 minutes once the LIVE_URL repository
+#   variable is set. /livez and the idle scheduler never touch the database, so Neon still sleeps.
+# - The LLM fallback is off (no API budget): the agent runs on rules only.
 services:
   - type: web
     name: dellivery-ndr-rescue
     runtime: docker
-    plan: starter
+    plan: free
     region: singapore
-    healthCheckPath: /healthz
+    healthCheckPath: /livez
     autoDeploy: true
     envVars:
       - key: APP_ENV
         value: production
       - key: DATABASE_URL
-        fromDatabase:
-          name: ndr-db
-          property: connectionString
+        sync: false
       - key: EVAL_ENDPOINTS_ENABLED
         value: "true"
       - key: REMINDER_AFTER_MINUTES
         value: "2"
       - key: HANDOFF_AFTER_REMINDER_MINUTES
         value: "2"
-      - key: LLM_MODEL
-        value: claude-opus-5-5
+      # Rules only. To turn the Claude fallback on later, add ANTHROPIC_API_KEY in the dashboard and set this to true.
+      - key: LLM_ENABLED
+        value: "false"
       # Each sandbox key comes with 2,000 seeded NDRs spread over the 4 days before it was created.
-      # Only the last day's are contacted, so the console stays readable. RENDER_EXTERNAL_URL (set by
+      # A 24 h window contacted ~500 of them at once (381 web chats, all handed off within minutes);
+      # 2 h contacts ~27, so the console stays readable and the free database stays mostly asleep.
+      # New NDRs are always fresh, so they are contacted either way. RENDER_EXTERNAL_URL (set by
       # Render) is used to register the TMS webhook.
       - key: INGEST_MAX_AGE_HOURS
-        value: "24"
+        value: "2"
       # Sandbox NDRs all share one phone number, so a STOP must only block that shipment here.
       - key: OPT_OUT_SCOPE
         value: shipment
       - key: TMS_API_KEY
         sync: false
-      - key: ANTHROPIC_API_KEY
-        sync: false
       - key: SESSION_SECRET
         generateValue: true
       - key: PII_HASH_SALT
         generateValue: true
-
-databases:
-  - name: ndr-db
-    plan: basic-256mb
-    region: singapore
-    databaseName: ndr
-    user: ndr

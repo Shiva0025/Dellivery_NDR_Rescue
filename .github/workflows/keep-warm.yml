@@ -1,0 +1,25 @@
+name: keep-warm
+
+# Render's free plan sleeps after 15 minutes without traffic. A sleeping service takes about a minute
+# to answer its first request and runs no background jobs (poller, reminders, outbox retries).
+# This pings /livez, which never touches the database (so Neon can still sleep), every 10 minutes.
+# Turn it on by setting the repository variable LIVE_URL to the Render URL
+# (Settings > Secrets and variables > Actions > Variables). GitHub can delay scheduled runs; an
+# external monitor pinging /livez every 5 minutes is more punctual.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    if: ${{ vars.LIVE_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping /livez
+        env:
+          LIVE_URL: ${{ vars.LIVE_URL }}
+        run: curl -fsS --max-time 90 --retry 2 --retry-delay 10 "${LIVE_URL%/}/livez"
