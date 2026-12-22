@@ -1,4 +1,10 @@
-"""Start a conversation for an AWB and handle customer messages. Used by the eval API (and the web chat later)."""
+"""Open conversations and handle customer messages. Used by the eval API, the NDR poller and webhook
+(app/ingest.py), the scheduler (app/jobs.py) and, from Day 4, the web chat.
+
+Locks: a customer message takes the conversation lock, then the NDR lock. Starting a conversation
+and every background job take the NDR lock (jobs take the conversation lock first, in the same
+order). So no two writers ever work on one NDR's outbox row at the same time.
+"""
 
 import logging
 import uuid
@@ -34,7 +40,7 @@ class Upstream(ConversationError):
     status = 503
 
 
-def _parse_time(value: str | None) -> datetime:
+def parse_time(value: str | None) -> datetime:
     if not value:
         return datetime.now(UTC)
     try:
@@ -44,7 +50,7 @@ def _parse_time(value: str | None) -> datetime:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
-async def _upsert_tenant(session: AsyncSession, api_key: str, now: datetime) -> Tenant:
+async def upsert_tenant(session: AsyncSession, api_key: str, now: datetime) -> Tenant:
     tid = tenant_id_for_key(api_key)
     tenant = await session.get(Tenant, tid)
     if tenant is None:
@@ -66,7 +72,7 @@ async def upsert_ndr(session: AsyncSession, event: dict[str, Any], tenant_id: st
     ndr.reason_code = event.get("reason_code") or ""
     ndr.courier_remark = event.get("courier_remark") or ""
     ndr.attempt_no = int(event.get("attempt_no") or 1)
-    ndr.attempted_at = _parse_time(event.get("attempted_at"))
+    ndr.attempted_at = parse_time(event.get("attempted_at"))
     ndr.payment_mode = event.get("payment_mode") or "COD"
     ndr.cod_amount = int(event.get("cod_amount") or 0)
     ndr.customer_name = customer.get("name") or ""
@@ -79,10 +85,49 @@ async def upsert_ndr(session: AsyncSession, event: dict[str, Any], tenant_id: st
     return ndr
 
 
-def _store(session: AsyncSession, conv: Conversation, sender: str, texts: list[str], now: datetime) -> None:
+def store_messages(session: AsyncSession, conv: Conversation, sender: str, texts: list[str], now: datetime) -> None:
+    """Save messages and remember who spoke last (the reminder scheduler reads last_bot_at/last_customer_at)."""
     for i, text in enumerate(texts):
         session.add(Message(conversation_id=conv.id, sender=sender, text=text, text_masked=mask_pii(text),
                             created_at=now + timedelta(milliseconds=i)))
+    if texts and sender == "customer":
+        conv.last_customer_at = now
+    elif texts and sender in ("bot", "agent"):
+        conv.last_bot_at = now + timedelta(milliseconds=len(texts) - 1)
+
+
+def turn_context(svc: Services, session: AsyncSession, tms: TMSClient, conv: Conversation, ndr: NDR,
+                 now: datetime) -> TurnContext:
+    return TurnContext(session=session, tms=tms, conv=conv, ndr=ndr, now=now, windows=svc.windows, llm=svc.llm,
+                       opt_out_scope=svc.settings.opt_out_scope)
+
+
+async def is_locally_opted_out(session: AsyncSession, ndr: NDR, scope: str) -> bool:
+    return await session.get(OptOut, opt_out_subject(ndr, scope)) is not None
+
+
+async def open_conversation(svc: Services, session: AsyncSession, tms: TMSClient, ndr: NDR, *, channel: str,
+                            now: datetime, check_tms_opt_out: bool) -> tuple[Conversation, list[str]]:
+    """Create a conversation and send the opener, unless the customer has opted out (then: silence).
+
+    The caller holds the NDR lock. `check_tms_opt_out` also reads the TMS `opted_out` flag (one GET);
+    the poller skips it when ingesting a 2,000-NDR backlog and relies on the local opt-out list, which
+    holds every STOP this service has received.
+    """
+    lang = ndr.preferred_language if ndr.preferred_language in tpl.LANGS else "en"
+    conv = Conversation(ndr_id=ndr.ndr_id, language=lang, channel=channel, opened_at=now, state="OPENED",
+                        state_data={})
+    session.add(conv)
+    await session.flush()
+    opted_out = await is_locally_opted_out(session, ndr, svc.settings.opt_out_scope)
+    if not opted_out and check_tms_opt_out:
+        opted_out = await _tms_opted_out(tms, ndr)
+    if opted_out:
+        conv.state, conv.resolved_at = "OPTED_OUT", now
+        return conv, []  # STOP means no more messages, not even an opener
+    messages = await Turn(turn_context(svc, session, tms, conv, ndr, now)).opener()
+    store_messages(session, conv, "bot", messages, now)
+    return conv, messages
 
 
 async def start_conversation(svc: Services, awb: str, api_key: str) -> tuple[uuid.UUID, list[str]]:
@@ -99,30 +144,16 @@ async def start_conversation(svc: Services, awb: str, api_key: str) -> tuple[uui
     async with svc.lock_for(f"ndr:{event['ndr_id']}"):
         now = svc.clock()
         async with svc.sessionmaker() as session:
-            tenant = await _upsert_tenant(session, api_key, now)
+            tenant = await upsert_tenant(session, api_key, now)
             ndr = await upsert_ndr(session, event, tenant.id, now)
             await supersede_active(session, ndr.ndr_id, now)
-            lang = ndr.preferred_language if ndr.preferred_language in tpl.LANGS else "en"
-            conv = Conversation(ndr_id=ndr.ndr_id, language=lang, channel="eval", opened_at=now, state="OPENED",
-                                state_data={})
-            session.add(conv)
-            await session.flush()
-
-            if await _is_opted_out(session, tms, ndr, svc.settings.opt_out_scope):
-                conv.state = "OPTED_OUT"
-                messages: list[str] = []  # STOP means no more messages, not even an opener
-            else:
-                ctx = TurnContext(session=session, tms=tms, conv=conv, ndr=ndr, now=now, windows=svc.windows,
-                                  llm=svc.llm, opt_out_scope=svc.settings.opt_out_scope)
-                messages = await Turn(ctx).opener()
-            _store(session, conv, "bot", messages, now)
+            conv, messages = await open_conversation(svc, session, tms, ndr, channel="eval", now=now,
+                                                     check_tms_opt_out=True)
             await session.commit()
             return conv.id, messages
 
 
-async def _is_opted_out(session: AsyncSession, tms: TMSClient, ndr: NDR, scope: str) -> bool:
-    if await session.get(OptOut, opt_out_subject(ndr, scope)) is not None:
-        return True
+async def _tms_opted_out(tms: TMSClient, ndr: NDR) -> bool:
     try:
         shipment = await tms.get_shipment(ndr.awb)
     except (TMSUnavailable, TMSRejected, TMSAuthError):
@@ -130,22 +161,27 @@ async def _is_opted_out(session: AsyncSession, tms: TMSClient, ndr: NDR, scope: 
     return bool(shipment.get("opted_out"))
 
 
+async def _ndr_id_of(svc: Services, conversation_id: uuid.UUID) -> str:
+    async with svc.sessionmaker() as session:
+        conv = await session.get(Conversation, conversation_id)
+        if conv is None:
+            raise NotFound("unknown conversation")
+        return conv.ndr_id
+
+
 async def post_message(svc: Services, conversation_id: uuid.UUID, text: str) -> list[str]:
-    async with svc.lock_for(str(conversation_id)):
+    ndr_id = await _ndr_id_of(svc, conversation_id)
+    async with svc.lock_for(str(conversation_id)), svc.lock_for(f"ndr:{ndr_id}"):
         now = svc.clock()
         async with svc.sessionmaker() as session:
             conv = await session.get(Conversation, conversation_id)
-            if conv is None:
-                raise NotFound("unknown conversation")
-            ndr = await session.get(NDR, conv.ndr_id)
+            ndr = await session.get(NDR, conv.ndr_id) if conv else None
             tenant = await session.get(Tenant, ndr.tenant_id) if ndr else None
-            if ndr is None or tenant is None:
+            if conv is None or ndr is None or tenant is None:
                 raise NotFound("conversation has no shipment")
             tms = svc.tms_factory(decrypt(tenant.tms_api_key_enc))
-            _store(session, conv, "customer", [text], now)
-            ctx = TurnContext(session=session, tms=tms, conv=conv, ndr=ndr, now=now, windows=svc.windows,
-                              llm=svc.llm, opt_out_scope=svc.settings.opt_out_scope)
-            replies = await Turn(ctx).handle(text)
-            _store(session, conv, "bot", replies, now + timedelta(milliseconds=1))
+            store_messages(session, conv, "customer", [text], now)
+            replies = await Turn(turn_context(svc, session, tms, conv, ndr, now)).handle(text)
+            store_messages(session, conv, "bot", replies, now + timedelta(milliseconds=1))
             await session.commit()
             return replies

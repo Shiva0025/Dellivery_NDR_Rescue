@@ -64,6 +64,8 @@ _OPT_OUT = _words(
     r"no more (messages|texts|sms)", r"unsubscribe", r"opt[\s-]?out",
     r"(message|messages|msg|sms) (bhejna )?(band|mat bhejo)", r"bhejna band", r"message mat (bhejo|karo)",
     r"(मैसेज|संदेश|मेसेज) (भेजना )?(बंद|मत भेज)", r"भेजना बंद",
+    r"(मैसेज|संदेश|मेसेज) (न|मत) (करें|करो|करना|कीजिए|भेजें|भेजो)",
+    r"(message|msg) (na|mat) (karo|karein|karna|kijiye|bhejo|bhejein)",
     r"(செய்தி|மெசேஜ்)\S* அனுப்ப(ாதீர்கள்| வேண்டாம்)",
 )
 _ABUSE = _words(
@@ -130,6 +132,13 @@ _ADDRESS_WORDS = _words(
     r"पता (गलत|बदल|सही नहीं)", "पता", "முகவரி", "pincode", "pin code", "पिनकोड", "பின்கோடு",
 )
 
+# Words that make a comma-separated line with a number look like a street address even without a
+# pincode or the word "address" ("Flat 1202, Tower B, Hiranandani Gardens").
+_HOUSE_MARKER = _words(
+    "flat", "house", r"h\.?\s?no", "plot", "door", "block", "tower", "floor", "apartments?", "apt", "sector",
+    "street", "road", "lane", "nagar", "colony", "cross", "main", "layout", "society", "residency",
+    "मकान", "फ्लैट", "गली", "सेक्टर", "नगर", "कॉलोनी", "வீடு", "தெரு", "நகர்",
+)
 _ADDRESS_PROBLEM = _words(
     "wrong", "incorrect", "galat", "missing", "change", "changed", "update", "new", "badal", "badalna", "naya",
     "गलत", "बदल", "नया", "தவறு", "மாற்ற", "புதிய", prefix=True,
@@ -210,6 +219,7 @@ _PREAMBLES = [
         r"^முகவரி (தவறு|தவறானது)\s*[.!।]\s*",
         r"^(it is|it's|its|new address is|correct address is|full address|new address|address|naya address|pata)"
         r"\s*[:\-]?\s*",
+        r"^(is|was|hai|है)\s+(?=\S*\d)",
     )
 ]
 _LANDMARK_PARTS = [
@@ -338,6 +348,19 @@ def _find_pincode(text: str, p: Parse) -> None:
         p.bad_pincode = pin
 
 
+_LEAD_IN = re.compile(r"^([^\d,:?!.।]+?)([:?!.।])\s*(?=[^,]*\d)")
+
+
+def _strip_lead_in(text: str) -> str:
+    """Drop a sentence before the address itself: "Correct address:", "Can you deliver to my office
+    instead?", "पता:", "சரியான முகவரி:". It has no digits or commas, and either ends in ':' or '?'
+    or has at least two words (so "No. 12, MG Road" keeps its "No.")."""
+    m = _LEAD_IN.match(text)
+    if m and (m.group(2) in ":?" or len(m.group(1).split()) >= 2):
+        return text[m.end():]
+    return text
+
+
 def _strip_preamble(text: str) -> str:
     text = text.strip()
     changed = True
@@ -347,6 +370,9 @@ def _strip_preamble(text: str) -> str:
             new = pattern.sub("", text, count=1)
             if new != text:
                 text, changed = new.strip(), True
+        new = _strip_lead_in(text).strip()
+        if new != text:
+            text, changed = new, True
     return text
 
 
@@ -391,7 +417,7 @@ def parse_message(text: str) -> Parse:
         p.intents.add("human")
 
     _find_pincode(t, p)
-    if p.pincode or p.bad_pincode or _ADDRESS_WORDS.search(t):
+    if p.pincode or p.bad_pincode or _ADDRESS_WORDS.search(t) or _HOUSE_MARKER.search(t):
         _parse_address(t, p)
         if p.has_address or (_ADDRESS_WORDS.search(t) and _ADDRESS_PROBLEM.search(t)):
             p.intents.add("address")

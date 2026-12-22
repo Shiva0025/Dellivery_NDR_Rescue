@@ -9,6 +9,10 @@
 4. A 4xx rejection (BAD_DATE, NOT_SERVICEABLE...) marks the row FAILED_PERMANENT. Only then may a
    new payload be written, under a new key version.
 5. One outcome per NDR: a different outcome after DONE is a CONFLICT and goes to a human.
+6. A row still PENDING after the interactive retries is retried by the background worker
+   (app/jobs.py) with the same key, backing off 1, 2, 4, 8 then every 15 minutes. A new row carries
+   a short lease (next_try_at = now + LEASE) so the worker never races the request that is still
+   sending it.
 """
 
 import logging
@@ -25,6 +29,14 @@ from app.tms import TMSAuthError, TMSClient, TMSRejected, TMSUnavailable, idempo
 log = logging.getLogger("agent.writeback")
 
 Status = Literal["done", "pending", "rejected", "conflict"]
+
+LEASE = timedelta(minutes=2)
+MAX_BACKOFF_MINUTES = 15
+
+
+def retry_delay(attempts: int) -> timedelta:
+    """Delay before the background worker tries a parked write again (attempts already made >= 1)."""
+    return timedelta(minutes=min(2 ** max(attempts - 1, 0), MAX_BACKOFF_MINUTES))
 
 
 @dataclass
@@ -104,13 +116,14 @@ async def perform_write(
     if row is None:
         row = OutboxWrite(ndr_id=ndr.ndr_id, kind=kind, action=action, payload=payload, version=1,
                           idempotency_key=idempotency_key(ndr.ndr_id, action, 1), status="PENDING",
-                          attempts=0, next_try_at=now, created_at=now)
+                          attempts=0, next_try_at=now + LEASE, created_at=now)
         session.add(row)
     elif row.status == "FAILED_PERMANENT":
         row.version += 1
         row.action, row.payload = action, payload
         row.idempotency_key = idempotency_key(ndr.ndr_id, action, row.version)
         row.status, row.last_error, row.attempts = "PENDING", None, 0
+        row.next_try_at = now + LEASE
     await session.commit()  # the intent is durable before the TMS sees anything
 
     row.attempts += 1
@@ -138,7 +151,7 @@ async def perform_write(
                 await _event(session, ndr, "TMS_WRITE_DONE", {"action": action, "reconciled": True}, now)
                 await session.commit()
                 return WriteOutcome("done", data=shipment)
-        row.next_try_at = now + timedelta(minutes=1)
+        row.next_try_at = now + retry_delay(row.attempts)
         await _event(session, ndr, "TMS_WRITE_PENDING", {"action": action}, now)
         await session.commit()
         log.warning("write %s for %s still pending after retries", action, ndr.ndr_id)

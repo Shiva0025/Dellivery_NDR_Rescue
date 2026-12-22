@@ -25,6 +25,11 @@ services:
         value: "2"
       - key: LLM_MODEL
         value: claude-opus-5-5
+      # Each sandbox key comes with 2,000 seeded NDRs spread over the 4 days before it was created.
+      # Only the last day's are contacted, so the console stays readable. RENDER_EXTERNAL_URL (set by
+      # Render) is used to register the TMS webhook.
+      - key: INGEST_MAX_AGE_HOURS
+        value: "24"
       # Sandbox NDRs all share one phone number, so a STOP must only block that shipment here.
       - key: OPT_OUT_SCOPE
         value: shipment

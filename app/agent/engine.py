@@ -3,6 +3,10 @@
 States: OPENED -> COLLECTING -> CONFIRMING -> RESOLVED, plus WRITE_PENDING, HANDED_OFF,
 CLOSED_POLITE, OPTED_OUT and SUPERSEDED.
 
+Besides customer messages, the scheduler (app/jobs.py) drives three entry points: one reminder
+after silence, a no-reply handoff after more silence (the bot keeps control, so a late reply is
+still answered), and the retry of a TMS write that was parked in the outbox.
+
 Each customer message is read (rules first, the LLM only if the rules understood nothing) and merged
 into a *draft outcome*: one of reattempt, address, prepaid or rto. The engine asks for what is
 missing, validates it (IST date window, Sunday, slot still open today, 6-digit and serviceable
@@ -46,6 +50,8 @@ from app.tms import TMSAuthError, TMSClient, TMSRejected, TMSUnavailable
 log = logging.getLogger("agent.engine")
 
 ACTIVE_STATES = ("OPENED", "COLLECTING", "CONFIRMING", "WRITE_PENDING")
+# The bot asked something and is waiting on the customer: a reminder (once) and a handoff apply.
+WAITING_STATES = ("OPENED", "COLLECTING", "CONFIRMING")
 OPENER_PENDING = {
     "CUSTOMER_NOT_REACHABLE": "want",
     "ADDRESS_ISSUE": "address",
@@ -190,6 +196,27 @@ class Turn:
         self.event("CONTACTED", channel=self.conv.channel, language=self.lang)
         return self.save()
 
+    def reminder(self) -> list[str]:
+        """The single reminder after silence: what we are holding, then the open question again."""
+        self.say("reminder", brand=self.ndr.brand, item=self.item_text())
+        self.ask(self.pending or OPENER_PENDING.get(self.ndr.reason_code, "choice"))
+        self.conv.reminder_at = self.ctx.now
+        self.event("REMINDER_SENT", actor="system")
+        return self.save()
+
+    def no_reply_handoff(self) -> list[str]:
+        """Still silent after the reminder: put it in the ops queue. No message is sent, and silence is
+        not consent: nothing is written. The bot keeps control so a late reply still gets an answer."""
+        self.conv.state = "HANDED_OFF"
+        self.event("HANDED_OFF", actor="system", reason="no_reply")
+        return self.save()
+
+    async def retry_write(self) -> list[str]:
+        """Background retry of a write parked in the outbox (the TMS was down when the customer said yes)."""
+        if self.conv.state == "WRITE_PENDING":
+            await self._execute(record_confirmation=False)
+        return self.save()
+
     async def handle(self, text: str) -> list[str]:
         conv = self.conv
         if conv.state in ("OPTED_OUT", "SUPERSEDED"):
@@ -225,7 +252,7 @@ class Turn:
             self._after_resolved(p)
             return self.save()
         if conv.state == "WRITE_PENDING":
-            await self._execute()
+            await self._execute(record_confirmation=False)
             return self.save()
 
         await self._dialogue(p)
@@ -271,6 +298,12 @@ class Turn:
                 return
 
         pending = self.pending
+        if (pending == "confirm" and p.yes and self.draft.get("action") not in (None, "reattempt")
+                and not (p.has_schedule or p.has_address)
+                and p.intents & {"reattempt", "address", "prepaid", "rto"} == {"reattempt"}):
+            # "haan bhej do" ("yes, send it") at a prepaid or address confirmation is a yes, not a new
+            # request for a delivery date.
+            p.intents.discard("reattempt")
         changed = self._merge(p)
 
         if pending == "change" and not changed and not p.yes:
@@ -315,6 +348,8 @@ class Turn:
             return "prepaid"
         if "reattempt" in p.intents or p.has_schedule:
             return "reattempt"
+        if self.pending in ("address", "pincode", "address_or_rto") and (p.line1 or p.pincode or p.bad_pincode):
+            return "address"  # an address (or just a pincode) given in answer to our address question
         return None
 
     def _merge(self, p: Parse) -> bool:
@@ -485,12 +520,13 @@ class Turn:
             return {"reason": d.get("reason", "customer_refused")}
         return {}
 
-    async def _execute(self) -> None:
+    async def _execute(self, record_confirmation: bool = True) -> None:
         action = self.draft.get("action")
         if not action:
             self.ask(self.pending or "choice")
             return
-        self.event("OUTCOME_CONFIRMED", actor="customer", action=action)
+        if record_confirmation:
+            self.event("OUTCOME_CONFIRMED", actor="customer", action=action)
         result = await perform_write(self.ctx.session, self.ctx.tms, self.ndr, action, self._payload(), self.ctx.now)
         self._after_write(action, result)
 

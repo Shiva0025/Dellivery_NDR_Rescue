@@ -10,8 +10,10 @@ from sqlalchemy import text
 
 from app import __version__
 from app.api.eval import router as eval_router
+from app.api.webhooks import router as webhooks_router
 from app.config import get_settings
 from app.db import get_engine
+from app.jobs import BackgroundWorker
 from app.logging_setup import configure_logging
 from app.services import build_services
 
@@ -29,13 +31,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if getattr(app.state, "services", None) is None:
         app.state.services = build_services(settings)
     log.info("llm extractor: %s", "on" if app.state.services.llm else "off (rules only)")
+    worker = None
+    if settings.background_jobs_enabled:
+        worker = BackgroundWorker(app.state.services)
+        worker.start()
+        log.info("background jobs: scheduler on, poller %s", "on" if worker.poller else "off (no TMS_API_KEY)")
     yield
+    if worker is not None:
+        await worker.stop()
     await app.state.services.aclose()
     await get_engine().dispose()
 
 
 app = FastAPI(title="Dellivery NDR Rescue", version=__version__, lifespan=lifespan)
 app.include_router(eval_router)
+app.include_router(webhooks_router)
 
 
 @app.get("/healthz")

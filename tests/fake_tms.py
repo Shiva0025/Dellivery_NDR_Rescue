@@ -9,7 +9,9 @@ The fake copies the behaviour measured against the real sandbox on 2026-12-21:
   morning, afternoon or evening
 - address writes to an unserviceable pincode return 422 NOT_SERVICEABLE (110001 and 999999 are
   unserviceable on the sandbox)
-- an NDR found by ?awb= is returned even when closed; an outcome write closes it
+- an NDR found by ?awb= is returned even when closed; a re-attempt or an RTO closes it (an address
+  or payment-mode change leaves it open, checked 2026-12-22); new NDRs are appended to the feed
+- POST /v1/webhooks {"url"} registers a webhook (recorded in `webhooks`, never called)
 - a 4xx response is not stored under the idempotency key (the same key works once the body is fixed)
 
 FaultyTransport sits between the client and the fake and simulates the network:
@@ -42,7 +44,7 @@ def make_ndr(i: int, reason: str = "CUSTOMER_NOT_REACHABLE", brand: str = "Plum"
         "reason_code": reason,
         "courier_remark": "Phone switched off, no answer at door",
         "attempt_no": 1,
-        "attempted_at": "2026-12-21T05:00:00.000Z",
+        "attempted_at": "2026-12-21T03:30:00.000Z",
         "payment_mode": payment_mode,
         "cod_amount": 499,
         "customer": {"name": "Test Customer", "phone": "9000000000", "preferred_language": language},
@@ -60,6 +62,7 @@ class FakeTMS:
             self._add_shipment(n)
         self.idem: dict[str, tuple[int, dict]] = {}
         self.request_log: list[tuple[str, str]] = []
+        self.webhooks: list[str] = []
         self.app = self._build_app()
 
     def _add_shipment(self, n: dict) -> None:
@@ -171,7 +174,6 @@ class FakeTMS:
                     return 422, {"error": {"code": "NOT_SERVICEABLE", "message": "We do not deliver to this pincode"}}
                 s = fake.shipments[awb]
                 s["address"] = {k: body.get(k) for k in ("line1", "landmark", "city", "pincode")}
-                fake.close_ndr(awb)
                 s["timeline"].append({"at": datetime.now(IST).isoformat(), "event": "ADDRESS_UPDATED", "detail": pin})
                 return 200, fake._view(awb)
             return idempotent(idempotency_key, apply)
@@ -182,7 +184,6 @@ class FakeTMS:
                 s = fake.shipments[awb]
                 s["payment_mode"] = "PREPAID_PENDING"
                 s["payment_link"] = f"https://pay.dellivery.example/{awb}"
-                fake.close_ndr(awb)
                 s["timeline"].append({"at": datetime.now(IST).isoformat(), "event": "PAYMENT_LINK_SENT",
                                       "detail": "prepaid"})
                 return 200, fake._view(awb)
@@ -198,6 +199,11 @@ class FakeTMS:
                                       "detail": body.get("reason", "")})
                 return 200, fake._view(awb)
             return idempotent(idempotency_key, apply)
+
+        @app.post("/v1/webhooks")
+        async def webhooks(body: dict):
+            fake.webhooks.append(body.get("url", ""))
+            return {"ok": True, "url": body.get("url")}
 
         @app.post("/v1/shipments/{awb}/opt-out")
         async def opt_out(awb: str, idempotency_key: str | None = Header(default=None)):

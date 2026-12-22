@@ -191,17 +191,24 @@ class TMSClient:
 
     # ------------------------------------------------------------------ reads
 
-    async def iter_ndrs(self, status: str = "open", per_page: int = MAX_PER_PAGE) -> AsyncIterator[dict[str, Any]]:
+    async def ndr_page(self, status: str = "open", page: int = 1, per_page: int = MAX_PER_PAGE,
+                       priority: Priority = "read") -> dict[str, Any]:
+        """One page of the feed: {data, page, per_page, total, next_page}. The feed is in insertion
+        order, so new NDRs appear on the last page (sandbox, checked 2026-12-22)."""
+        resp = await self._request(
+            "GET", "/v1/ndr", route="/v1/ndr",
+            params={"status": status, "page": page, "per_page": min(per_page, MAX_PER_PAGE)}, priority=priority,
+        )
+        return resp.json()
+
+    async def iter_ndrs(self, status: str = "open", per_page: int = MAX_PER_PAGE,
+                        priority: Priority = "read") -> AsyncIterator[dict[str, Any]]:
         """Yield every NDR across all pages. Stops when next_page is null."""
         page: int | None = 1
         seen_pages = 0
         max_pages: int | None = None
         while page is not None:
-            resp = await self._request(
-                "GET", "/v1/ndr", route="/v1/ndr",
-                params={"status": status, "page": page, "per_page": min(per_page, MAX_PER_PAGE)},
-            )
-            body = resp.json()
+            body = await self.ndr_page(status, page, per_page, priority)
             for event in body.get("data", []):
                 yield event
             seen_pages += 1
@@ -215,8 +222,8 @@ class TMSClient:
                 break
             page = next_page
 
-    async def list_ndrs(self, status: str = "open") -> list[dict[str, Any]]:
-        return [e async for e in self.iter_ndrs(status)]
+    async def list_ndrs(self, status: str = "open", priority: Priority = "read") -> list[dict[str, Any]]:
+        return [e async for e in self.iter_ndrs(status, priority=priority)]
 
     async def get_ndr_by_awb(self, awb: str) -> dict[str, Any] | None:
         resp = await self._request("GET", "/v1/ndr", route="/v1/ndr?awb", params={"awb": awb})

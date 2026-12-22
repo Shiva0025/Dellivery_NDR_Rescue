@@ -295,6 +295,14 @@ T: dict[str, dict[str, str]] = {
         "hi": "माफ़ कीजिए, हम समझ नहीं पाए।",
         "ta": "மன்னிக்கவும், புரியவில்லை.",
     },
+    # The one reminder after silence (the open question is asked again right after it).
+    "reminder": {
+        "en": "Just a reminder: your {brand} order ({item}) is still with us and we'd like to deliver it.",
+        "hinglish": "Ek reminder: aapka {brand} order ({item}) abhi humare paas hai aur hum ise deliver karna "
+                    "chahte hain.",
+        "hi": "याद दिला दें: आपका {brand} ऑर्डर ({item}) अभी हमारे पास है और हम इसे डिलीवर करना चाहते हैं।",
+        "ta": "நினைவூட்டல்: உங்கள் {brand} ஆர்டர் ({item}) இன்னும் எங்களிடம் உள்ளது, அதை டெலிவரி செய்ய விரும்புகிறோம்.",
+    },
     "handoff": {
         "en": "I've passed this to our support team. They will message you here shortly.",
         "hinglish": "Humne yeh baat apni support team ko de di hai. Woh jaldi hi aapko yahan message karenge.",
@@ -427,7 +435,9 @@ def day_label(day: date, today: date, lang: str) -> str:
 def address_text(line1: str, landmark: str | None, city: str | None, pincode: str, lang: str) -> str:
     parts = [line1]
     if landmark:
-        parts.append(_NEAR[lang].format(x=landmark))
+        # "opposite Phoenix Mall" already says where; only a bare landmark gets "near ..."
+        relational = re.match(r"(opposite|opp\.?|behind|next to|beside|in front of|near)\b", landmark, re.IGNORECASE)
+        parts.append(landmark if relational else _NEAR[lang].format(x=landmark))
     tail = f"{city} - {pincode}" if city else pincode
     parts.append(tail)
     return ", ".join(parts)

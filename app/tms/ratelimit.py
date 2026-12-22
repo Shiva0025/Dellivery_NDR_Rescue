@@ -1,8 +1,11 @@
 """Per-key sliding-window rate limiter with a reserve kept back for writes.
 
-The TMS allows 30 requests per minute per key. Reads (the NDR poller) may only use
-`limit - write_reserve` slots in any window, so a customer's booking is never queued behind a
-40-page feed scan. A 429 from the server blocks the key for its Retry-After time.
+The TMS allows 30 requests per minute per key. Three priorities share the window:
+- write: may use every slot (a customer's booking is never queued behind a feed scan)
+- read: interactive reads (a customer is waiting), `limit - write_reserve` slots
+- background: the NDR poller, `limit - write_reserve - background_headroom` slots, so a 41-page
+  sweep always leaves room for interactive reads
+A 429 from the server blocks the key for its Retry-After time.
 """
 
 import asyncio
@@ -12,7 +15,7 @@ from collections import deque
 from collections.abc import Awaitable, Callable
 from typing import Literal
 
-Priority = Literal["read", "write"]
+Priority = Literal["read", "write", "background"]
 
 
 class SlidingWindowLimiter:
@@ -21,6 +24,7 @@ class SlidingWindowLimiter:
         limit: int = 30,
         window_seconds: float = 60.0,
         write_reserve: int = 5,
+        background_headroom: int = 5,
         *,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
@@ -30,6 +34,7 @@ class SlidingWindowLimiter:
         self.limit = limit
         self.window = window_seconds
         self.write_reserve = write_reserve
+        self.background_headroom = max(0, min(background_headroom, limit - write_reserve - 1))
         self._clock = clock
         self._sleep = sleep
         self._stamps: deque[float] = deque()
@@ -39,7 +44,11 @@ class SlidingWindowLimiter:
         # is shared process-wide (tests and the app run different loops).
 
     def _cap(self, priority: Priority) -> int:
-        return self.limit if priority == "write" else self.limit - self.write_reserve
+        if priority == "write":
+            return self.limit
+        if priority == "background":
+            return self.limit - self.write_reserve - self.background_headroom
+        return self.limit - self.write_reserve
 
     async def acquire(self, priority: Priority = "read") -> None:
         cap = self._cap(priority)

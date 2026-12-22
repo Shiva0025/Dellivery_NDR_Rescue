@@ -8,6 +8,8 @@ import logging
 import re
 
 _PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    # The webhook URL carries a secret path token; uvicorn's access log would print it.
+    (re.compile(r"(/api/webhooks/tms/)[A-Za-z0-9_\-]+"), r"\1<TOKEN>"),
     (re.compile(r"\b(?:tms|sk-ant|gho)_[A-Za-z0-9_\-]{8,}"), "<SECRET>"),
     (re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+"), "<EMAIL>"),
     # Letter-or-digit lookarounds: digits inside an identifier such as AWB DLV7123456789 are not a

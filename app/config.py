@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -34,7 +35,19 @@ class Settings(BaseSettings):
     eval_endpoints_enabled: bool = False
     reminder_after_minutes: int = 120
     handoff_after_reminder_minutes: int = 120
+
+    # Background jobs (app/jobs.py): the NDR poller, reminders, no-reply handoffs and outbox retries.
+    background_jobs_enabled: bool = True
+    scheduler_interval_seconds: int = 15
+    # The poller reads the last pages of the feed every poll_interval_seconds (new NDRs are appended)
+    # and walks every page every full_sweep_minutes (2,000 NDRs = 41 requests).
     poll_interval_seconds: int = 60
+    full_sweep_minutes: int = 30
+    # Older NDRs are not contacted: the parcel is usually on its way back by then.
+    ingest_max_age_hours: int = 48
+    # Public URL of this service, for the TMS webhook. Render sets RENDER_EXTERNAL_URL itself.
+    public_base_url: str = Field(default="", validation_alias=AliasChoices("PUBLIC_BASE_URL", "RENDER_EXTERNAL_URL"))
+    webhook_register: bool = True
     slot_windows: str = "morning:09-12,afternoon:12-16,evening:16-19"
 
     session_secret: str = "dev-only-change-me"

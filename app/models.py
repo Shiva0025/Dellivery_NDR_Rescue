@@ -84,6 +84,10 @@ class Conversation(Base):
     opened_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
     first_reply_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     reminder_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    # Who spoke last, and when: the scheduler sends one reminder, then hands off, while the bot is the
+    # one waiting. Silence never counts as consent.
+    last_bot_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True, index=True)
+    last_customer_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     resolved_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
 
