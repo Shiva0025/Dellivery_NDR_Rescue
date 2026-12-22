@@ -45,20 +45,23 @@
 - [x] A **fake TMS** for tests that injects 500s, 429s and "commit then 500" (the lost acknowledgement). 27 tests pass.
 - [ ] Deploy the skeleton (always-on host and managed Postgres) and confirm `/healthz` works in incognito. _(`render.yaml` and the Dockerfile are ready and the image is verified locally against Postgres. The Render Blueprint must be connected from your Render account.)_
 
-### Day 2: Wed 23 Dec. The conversation engine
-- [ ] State machine (ARCHITECTURE §4) with persistence.
-- [ ] Rules fast path: STOP, yes/no in 4 languages, script and language detection, pincode regex, abuse lexicon.
-- [ ] Relative-date resolver in IST: today/tomorrow/day after in en, hi, hinglish and ta. Sunday is skipped and the window is 3 days.
-- [ ] LLM extractor (Claude, structured output) on **masked** text, plus logging of `llm_calls` cost.
-- [ ] Reply templates in 4 languages, in native script, with brand tone, plus the banned-phrase filter.
+### Day 2: Wed 23 Dec. The conversation engine (done on Tue 22 Dec)
+- [x] Reviewed the Day 1 code and fixed 12 bugs, each with a regression test in `tests/test_day1_fixes.py`. Migration 0002 was checked on SQLite and Postgres 16.
+- [x] State machine (ARCHITECTURE §4) with persistence.
+- [x] Rules fast path: STOP, yes/no in 4 languages, script and language detection, pincode regex, abuse lexicon.
+- [x] Relative-date resolver in IST: today/tomorrow/day after in en, hi, hinglish and ta. Sunday is skipped and the window is 3 days.
+- [x] LLM extractor (Claude, structured output) on **masked** text, plus logging of `llm_calls` cost.
+- [x] Reply templates in 4 languages, in native script, plus the banned-phrase filter. Brand name in every opener. Per-brand tone settings are G2, Day 4.
   - Openers for each reason code. NOT_REACHABLE asks "do you still want it?" (PDF p5).
   - Slot offers name a concrete window (`SLOT_WINDOWS`, e.g. "evening 4–7 PM").
-- [ ] Wide intent set (ARCHITECTURE §4). Tests cover:
+- [x] Wide intent set (ARCHITECTURE §4). Tests cover:
   - a correction during confirmation ("no, evening instead"), which must give exactly one write with the corrected slot
   - multi-intent
   - questions about the item or amount
   - unclear input, which gets a clarifying question
-- [ ] `POST /api/eval/conversations` and `/messages` behind `EVAL_ENDPOINTS_ENABLED`.
+- [x] `POST /api/eval/conversations` and `/messages` behind `EVAL_ENDPOINTS_ENABLED`.
+- [x] Replay of all 300 samples through the eval API against the fake TMS on a fixed clock: 300/300 (`tests/test_replay_samples.py`).
+- [x] Live check: 8 scenarios against the real sandbox, plus the production Docker image on Postgres.
 
 ### Day 3: Thu 24 Dec. Write-back, ingestion and the eval
 - [ ] Outbox with a unique key per NDR, reconcile-before-retry, and the eval path waiting synchronously (bounded) for write-back (M4).

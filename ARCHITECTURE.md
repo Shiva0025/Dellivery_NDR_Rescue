@@ -84,13 +84,21 @@ Vercel-only hosting was rejected. The service needs a long-running poller and ti
 
 The required guarantee: even if the TMS saves a booking and its reply is lost, the final TMS record shows **one** re-attempt.
 
-1. **Customer confirms.** In one DB transaction, the orchestrator inserts an `outbox` row with `UNIQUE(ndr_id)` and the idempotency key `ndr:{ndr_id}:{action}:v1`. It also appends a `OUTCOME_CONFIRMED` event to the timeline. A second confirmation, a duplicate HTTP request or a race between two workers hits the unique constraint and does nothing.
+1. **Customer confirms.** The engine appends `OUTCOME_CONFIRMED` to the timeline and commits an outbox row with `UNIQUE(ndr_id, kind)` **before** calling the TMS. `kind` is `outcome` or `optout`, so a STOP after a booking still gets through. The row has the idempotency key `ndr:{ndr_id}:{action}:v1`. Each NDR and each conversation has its own lock, and the unique constraint covers the case where two requests get past the lock: a second confirmation or a duplicate request finds the row and writes nothing.
+   - A `DONE` row with the same payload is replayed as done.
+   - A `DONE` row with a different payload is a conflict and goes to a human.
+   - The version is bumped to `v2` only after a permanent 4xx. A rejected write booked nothing, so a new key cannot double-book.
 2. **Worker sends the write** with that key. It retries 5xx, timeouts and 429 with backoff and the **same key**.
 3. **If the result is ambiguous** (timeout or 5xx after the request may have landed), the worker calls `GET /v1/shipments/{awb}` before retrying. If the TMS already shows the outcome (`status == REATTEMPT_SCHEDULED` with the same date and slot, for example), the write is marked `CONFIRMED_BY_RECONCILE` and nothing more is sent.
-4. **On 2xx**, the outbox row becomes `DONE` and timeline events `TMS_WRITE_OK` and `SHIPMENT_STATUS` are added. **On 4xx**, it becomes `FAILED_PERMANENT` and the case goes to the ops queue. 4xx errors are never retried.
+4. **On 2xx**, the outbox row becomes `DONE` and the timeline gets `TMS_WRITE_DONE`. **On 4xx**, the row becomes `FAILED_PERMANENT` and the timeline gets `TMS_WRITE_REJECTED`. 4xx errors are never retried. A `BAD_DATE`, `BAD_SLOT` or `NOT_SERVICEABLE` sends the customer back to choosing. Any other 4xx goes to a human.
+   - Connect and pool timeouts cannot have reached the TMS, so they are retried without a reconcile.
 5. **Change of mind after a write** (for example, a new slot) is **not** automated in the pilot. It goes to a human. Same-key replay would ignore a new body, and a new key would double-book.
 
-The eval endpoint runs step 2 synchronously, with a bounded budget of about 20 s, so its reply is sent only after the write-back has finished, as the brief requires. Background traffic uses the same code through the worker.
+The eval endpoint runs step 2 synchronously, so its reply is sent only after the write-back has finished, as the brief requires. The budget is 6 attempts with 0.5–4 s backoff.
+- If the TMS is still down after that, the row stays `PENDING` with `next_try_at`. The reply says the booking is being confirmed, and the same row and key are retried on the customer's next message.
+- The Day 3 background worker will retry it without waiting for a message.
+
+Tests inject a lost acknowledgement, a commit followed by 500s, and 6 straight 500s. They also send two concurrent "yes" messages. Every case ends with exactly one `REATTEMPT_SCHEDULED` in the TMS.
 
 ---
 
@@ -115,7 +123,16 @@ stateDiagram-v2
   OPENED --> OPTED_OUT: STOP (any state)
   COLLECTING --> HUMAN: agent takeover (any state)
   HUMAN --> COLLECTING: agent releases
+  WRITING --> WRITE_PENDING: TMS still down after retries
+  WRITE_PENDING --> RESOLVED: same outbox row retried on next message
+  CLOSED_POLITE --> COLLECTING: customer comes back with a real request
+  RESOLVED --> HANDED_OFF: customer asks to change a written outcome
 ```
+
+Implementation notes (Day 2, `app/agent/engine.py`):
+- **Silent states.** `OPTED_OUT` and `SUPERSEDED` never reply. `SUPERSEDED` means a newer conversation exists on the same AWB. With `controller=human`, the bot is silent except for STOP.
+- **Handoff.** After 3 unclear or 3 off-topic messages, or when the customer writes HELP or asks for a person, the conversation is handed off.
+- **Several intents in one message.** Each part gets its own sentence, and all of them go in **one** outgoing message. For example, an item question plus a booking gives "Your order is Kurta, ₹499…" followed by "Confirm: tomorrow, evening…?".
 
 ### Opener by reason code (the first message always states why delivery failed)
 
@@ -144,7 +161,21 @@ Slots are always offered with a concrete window from `SLOT_WINDOWS` (default: mo
 | `STOP` (and local equivalents) | Call opt-out, confirm once, never message again. **Not** treated as a refusal | `opt-out` |
 | No reply | One reminder, then hand to ops. Silence never counts as consent | none |
 
-### NLU strategy: hybrid, safety first
+### NLU strategy: rules first, Claude only as a masked fallback
+
+What was built on Day 2:
+- The rules NLU (`app/agent/nlu.py`) reads every turn of the 300 samples correctly. It handles:
+  - suffixes and negation ("kal nahi, parso", "not tomorrow, day after")
+  - words like "sun", "abhi" and "na", which are not days or answers
+  - a 5-digit or 7-digit pin
+  - a correction turn that is only a pincode
+- Claude is called only when the rules understand nothing. It is never called with address-like text.
+- The structured-output schema is a fixed set of enums: `intent`, `secondary_intent`, `day`, `slot` and `language`. Claude never extracts address parts.
+- The call uses effort `low`, a cached system prompt and server-side refusal fallbacks (`fallbacks: "default"`).
+- Each call's tokens and ₹ cost go into `llm_calls`.
+
+The original design follows. Its intent list became the template keys.
+
 
 - **Deterministic fast path, no LLM call:**
   - STOP and opt-out keywords
@@ -182,7 +213,7 @@ Slots are always offered with a concrete window from `SLOT_WINDOWS` (default: mo
 | Phone or address reaching a third-party LLM | Before any prompt, known PII (name, phone, address line, pincode from the NDR) is replaced with placeholders. Regex masks 10-digit phones, emails and 6-digit pins in customer text. **Address replies** are parsed by rules first. The LLM fallback sees only number-masked text (`Flat <N1>, ... pincode <PIN1>`) and the values are put back afterwards on our side |
 | PII in logs | A structured logger with a masking filter. Phones are hashed (`sha256(salt+phone)`). Request and response bodies are never logged raw |
 | False promises | Templated replies, a banned-phrase filter (refund, discount, % off, free delivery, cashback, in 4 languages), and the LLM is never allowed to generate customer-facing text |
-| Messaging after STOP | An `opt_outs` table keyed by phone hash is checked before **every** outbound message, plus the TMS `opted_out` flag |
+| Messaging after STOP | An `opt_outs` table keyed by an HMAC of the phone number, with `OPT_OUT_SCOPE=phone`, is checked before **every** outbound message. The TMS `opted_out` flag is checked too. The demo deploy keys on the AWB instead (`OPT_OUT_SCOPE=shipment`), because the sandbox gives every NDR the same phone number |
 | Double-booking | Section 3 |
 | Prompt injection from customer text | The LLM output is a schema with a fixed set of intents. No tools have side effects inside the LLM. Every write needs a deterministic confirmation step |
 
@@ -194,22 +225,22 @@ Slots are always offered with a concrete window from `SLOT_WINDOWS` (default: mo
 erDiagram
   TENANT ||--o{ NDR : has
   BRAND_SETTINGS ||--o{ NDR : configures
-  NDR ||--o| CONVERSATION : drives
+  NDR ||--o{ CONVERSATION : "drives (older ones SUPERSEDED)"
   CONVERSATION ||--o{ MESSAGE : contains
   NDR ||--o{ TIMELINE_EVENT : records
-  NDR ||--o| OUTBOX_WRITE : "one outcome"
+  NDR ||--o{ OUTBOX_WRITE : "one per kind (outcome, optout)"
   CONVERSATION ||--o{ LLM_CALL : costs
   USER ||--o{ MESSAGE : "agent-sent"
 
   TENANT { text id PK; text name; bytea tms_api_key_enc }
   NDR { text ndr_id PK; text awb; text tenant_id FK; text brand; text reason_code; text courier_remark; int attempt_no; timestamptz attempted_at; int cod_amount; text customer_name; text phone_enc; text phone_hash; text preferred_language; jsonb address; jsonb items; text tms_status; timestamptz ingested_at }
-  CONVERSATION { uuid id PK; text ndr_id FK; text state; text language; text channel; text controller "bot|human"; uuid assigned_user; jsonb draft_outcome; text final_outcome; int offtopic_count; timestamptz opened_at; timestamptz first_reply_at; timestamptz reminder_at; timestamptz resolved_at }
+  CONVERSATION { uuid id PK; text ndr_id FK; text state; text language; text channel; text controller "bot|human"; uuid assigned_user; jsonb draft_outcome; text final_outcome; int offtopic_count; int unclear_count; jsonb state_data; timestamptz opened_at; timestamptz first_reply_at; timestamptz reminder_at; timestamptz resolved_at }
   MESSAGE { uuid id PK; uuid conversation_id FK; text sender "bot|customer|agent|system"; text text; text text_masked; timestamptz created_at }
   TIMELINE_EVENT { bigserial id PK; text awb; text ndr_id; timestamptz at; text type; text actor; jsonb payload }
-  OUTBOX_WRITE { uuid id PK; text ndr_id UK; text action; jsonb payload; text idempotency_key UK; text status; int attempts; timestamptz next_try_at; text last_error; jsonb tms_response }
+  OUTBOX_WRITE { uuid id PK; text ndr_id "UK(ndr_id,kind)"; text kind; int version; text action; jsonb payload; text idempotency_key UK; text status; int attempts; timestamptz next_try_at; text last_error; jsonb tms_response }
   LLM_CALL { uuid id PK; uuid conversation_id FK; text model; int input_tokens; int output_tokens; int cache_read_tokens; numeric cost_inr; int latency_ms }
   BRAND_SETTINGS { text brand PK; text tone; text[] allowed_actions; text[] languages }
-  OPT_OUT { text phone_hash PK; timestamptz at; text source }
+  OPT_OUT { text subject_hash PK; text scope "phone|shipment"; timestamptz at; text source }
   USER { uuid id PK; text email; text role "agent|ops_head"; text password_hash }
 ```
 
@@ -257,6 +288,11 @@ erDiagram
 | Process model | One service with an in-process worker | A separate queue (Redis or Celery) adds infra for a 5-day pilot. Can split later |
 | Channel | Web chat built in (WhatsApp-style) | WhatsApp Business API needs approval. Telegram is a possible stretch |
 | Model | Opus 5.5 at low effort, measured against Haiku 5.5 by the eval | Picking the cheapest model blind could cost accuracy on hidden hard cases |
+| NLU order | Rules first, Claude only for turns the rules do not understand | Claude on every turn costs more and adds 1–3 s per reply. It also puts more customer text in third-party logs. Rules already get all 300 pilot samples right |
+| Refusals | Server-side fallbacks (`fallbacks: "default"`); a refusal or error means "unclear" | Without fallbacks, a refusal on a harmless message would make the bot ask again for no reason |
+| STOP scope | `OPT_OUT_SCOPE=phone` in production, `shipment` on the demo | Phone scope is what legal asks for. In the sandbox every NDR shares one phone, so phone scope would make one STOP silence every test |
+| Address city | Taken from the NDR, so only line1, landmark and pincode change | The sandbox pincode check returns no city. A customer who moves to another city's pincode keeps the old city text, so a human checks that case before dispatch |
+| Exact-once locks | One asyncio lock per conversation and per NDR, plus the DB unique key | A distributed lock needs Redis. One instance is enough for the pilot, and the unique key still covers several instances |
 
 ---
 
