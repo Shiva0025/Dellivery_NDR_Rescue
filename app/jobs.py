@@ -32,6 +32,7 @@ from app.tms import TMSAuthError, TMSRejected, TMSUnavailable
 log = logging.getLogger("jobs")
 
 BATCH = 200
+WEBHOOK_RETRY = timedelta(minutes=10)
 
 
 def _silent_since(cutoff: datetime):
@@ -181,6 +182,9 @@ class BackgroundWorker:
         self.svc = svc
         self.tasks: list[asyncio.Task] = []
         self.poller = Poller(svc, svc.settings.tms_api_key) if svc.settings.tms_api_key else None
+        # Registration is retried until it works: a TMS or DNS outage at boot must not leave the deploy
+        # on polling alone until the next restart. None = registered, or not configured.
+        self.webhook_retry_at: datetime | None = svc.clock()
 
     def start(self) -> None:
         self.tasks.append(asyncio.create_task(self._loop("scheduler", self.svc.settings.scheduler_interval_seconds,
@@ -202,12 +206,22 @@ class BackgroundWorker:
             log.info("scheduler: %s", result)
 
     async def _first_poll(self) -> None:
-        await register_webhook(self.svc)
         await self._poll_tick()
 
     async def _poll_tick(self) -> None:
         assert self.poller is not None
+        await self._register_webhook_if_due()
         await self.poller.run_once()
+
+    async def _register_webhook_if_due(self) -> None:
+        now = self.svc.clock()
+        if self.webhook_retry_at is None or now < self.webhook_retry_at:
+            return
+        s = self.svc.settings
+        if not (s.tms_api_key and s.public_base_url and s.webhook_register) or await register_webhook(self.svc):
+            self.webhook_retry_at = None
+        else:
+            self.webhook_retry_at = now + WEBHOOK_RETRY
 
     async def _loop(self, name: str, interval: int, tick, first=None) -> None:
         step = first or tick

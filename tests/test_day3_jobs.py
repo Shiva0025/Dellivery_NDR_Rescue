@@ -159,6 +159,25 @@ async def test_webhook_is_registered_once_at_start_with_the_public_url(agent_env
     assert env.fake.webhooks[0].startswith("https://ndr.example.com/api/webhooks/tms/")
 
 
+async def test_webhook_registration_is_retried_after_a_failure_at_boot(agent_env):
+    env = agent_env
+    s = env.services.settings
+    own_key(env)
+    s.public_base_url = "https://ndr.example.com"
+    worker = BackgroundWorker(env.services)
+    env.faults.extend(["500"] * 6)  # the TMS is down while the app boots
+    await worker._register_webhook_if_due()
+    assert env.fake.webhooks == [] and worker.webhook_retry_at is not None
+    advance(env, 5)  # minutes
+    await worker._register_webhook_if_due()  # not before 10 minutes: no request spent
+    assert env.fake.webhooks == []
+    advance(env, 6)
+    await worker._register_webhook_if_due()
+    advance(env, 30)
+    await worker._register_webhook_if_due()  # registered once, never again
+    assert len(env.fake.webhooks) == 1 and worker.webhook_retry_at is None
+
+
 # ------------------------------------------------------------------ reminder and no-reply handoff
 
 
