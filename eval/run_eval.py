@@ -41,6 +41,29 @@ TMS_URL = "https://d2fx6o52qv8n2b.cloudfront.net"
 NAMES = ["Asha Rao", "Ravi Kumar", "Priya Sharma", "Arjun Iyer", "Meena Pillai", "Imran Khan", "Sneha Patil",
          "Karthik Raj", "Divya Menon", "Rahul Verma"]
 SAVED = {"reattempt", "address_update", "prepaid"}
+# The request never reached the server, so sending it again cannot do anything twice (even a POST).
+NEVER_SENT = (httpx.ConnectError, httpx.ConnectTimeout)
+
+
+async def send(http: httpx.AsyncClient, method: str, url: str, *, retry_statuses: tuple[int, ...] = (),
+               **kwargs: Any) -> httpx.Response:
+    """One HTTP call that rides out a short network outage on the machine running the harness.
+
+    The first live runs lost 3 and 40 conversations to a ~30 s DNS failure here ("Temporary failure in
+    name resolution"): those said nothing about the agent. Only NEVER_SENT errors are retried, plus any
+    status the caller marks as safe to repeat.
+    """
+    for attempt in range(7):  # about 1 + 2 + 4 + 8 + 15 + 15 s of waiting at most
+        try:
+            r = await http.request(method, url, **kwargs)
+        except NEVER_SENT:
+            if attempt == 6:
+                raise
+        else:
+            if r.status_code not in retry_statuses or attempt == 6:
+                return r
+        await asyncio.sleep(min(2 ** attempt, 15) * (0.5 + random.random() / 2))
+    raise AssertionError("unreachable")
 
 
 class SandboxTenant:
@@ -55,7 +78,7 @@ class SandboxTenant:
     async def call(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
         for attempt in range(8):
             await self.limiter.acquire("write")
-            r = await self.http.request(method, path, headers={"Authorization": f"Bearer {self.key}"}, **kwargs)
+            r = await send(self.http, method, path, headers={"Authorization": f"Bearer {self.key}"}, **kwargs)
             if r.status_code == 429:
                 self.throttled += 1
                 wait = float(r.headers.get("retry-after") or 5)
@@ -72,7 +95,8 @@ class SandboxTenant:
 async def create_tenants(http: httpx.AsyncClient, n: int, run_id: str, per_minute: int) -> list[SandboxTenant]:
     tenants = []
     for i in range(n):
-        r = await http.post("/v1/sandbox/tenants", json={"name": f"ndr-rescue-eval-{run_id}-{i}"})
+        r = await send(http, "POST", "/v1/sandbox/tenants", json={"name": f"ndr-rescue-eval-{run_id}-{i}"},
+                       retry_statuses=(500, 502, 503, 504))
         r.raise_for_status()
         tenants.append(SandboxTenant(http, r.json()["api_key"], per_minute))
     return tenants
@@ -86,19 +110,21 @@ async def run_sample(app: httpx.AsyncClient, tenant: SandboxTenant, sample: dict
     latencies: list[float] = []
 
     t0 = time.perf_counter()
-    r = await app.post("/api/eval/conversations", json={"awb": awb, "tms_api_key": tenant.key})
+    # 503 = the app could not reach the TMS while starting; starting again on the same AWB is safe.
+    r = await send(app, "POST", "/api/eval/conversations", json={"awb": awb, "tms_api_key": tenant.key},
+                   retry_statuses=(503,))
     latencies.append(time.perf_counter() - t0)
     r.raise_for_status()
     conv_id = r.json()["conversation_id"]
     replies = [[m["text"] for m in r.json()["messages"]]]
     for turn in sample["customer_turns"]:
         t0 = time.perf_counter()
-        rr = await app.post(f"/api/eval/conversations/{conv_id}/messages", json={"text": turn})
+        rr = await send(app, "POST", f"/api/eval/conversations/{conv_id}/messages", json={"text": turn})
         latencies.append(time.perf_counter() - t0)
         rr.raise_for_status()
         replies.append([m["text"] for m in rr.json()["messages"]])
 
-    view = (await app.get(f"/api/eval/conversations/{conv_id}", params={"timeline": "false"})).json()
+    view = (await send(app, "GET", f"/api/eval/conversations/{conv_id}", params={"timeline": "false"})).json()
     shipment = await tenant.call("GET", f"/v1/shipments/{awb}")
     verdict = judge(sample, replies, shipment, view.get("state"), today)
     return {
@@ -121,9 +147,12 @@ async def worker(app, tenant, queue: asyncio.Queue, results: list, progress: Cou
         try:
             results.append(await run_sample(app, tenant, sample, i))
         except Exception as exc:  # record and go on: one broken sample must not stop the run
+            # Still unreachable after the retries: the harness never got an answer, so this is not judged.
+            # Anything else (an app 5xx, a bad body) is the agent's failure and counts against it.
+            observed = "network_error" if isinstance(exc, NEVER_SENT) else "error"
             results.append({"id": sample["conversation_id"], "language": sample["language"],
                             "reason_code": sample["reason_code"], "gold": sample["gold"]["action"],
-                            "expected": "?", "observed": "error", "ok": False,
+                            "expected": "?", "observed": observed, "ok": False,
                             "problems": [f"harness error: {type(exc).__name__}: {str(exc)[:160]}"],
                             "turns": sample["customer_turns"], "replies": [], "llm_calls": 0, "llm_cost_inr": 0.0,
                             "latency_s": []})
@@ -136,13 +165,23 @@ def pct(a: int, b: int) -> str:
     return f"{100 * a / b:.1f}%" if b else "-"
 
 
-def report(results: list[dict], meta: dict[str, Any]) -> str:
+def judged(results: list[dict]) -> list[dict]:
+    """Conversations that reached a verdict: all but those the harness could not run (network down here)."""
+    return [r for r in results if r["observed"] != "network_error"]
+
+
+def report(all_results: list[dict], meta: dict[str, Any]) -> str:
+    unjudged = [r for r in all_results if r["observed"] == "network_error"]
+    results = judged(all_results)
     n, ok = len(results), sum(r["ok"] for r in results)
     lines = [f"# Eval run: {meta['samples']}", "",
              f"- When: {meta['started']} IST, {meta['minutes']:.1f} min, {meta['tenants']} sandbox tenant keys",
              f"- App: {meta['base_url']}, LLM calls: {sum(r['llm_calls'] for r in results)}",
              f"- Sandbox 429s seen by the harness: {meta['throttled']}", "",
              f"## Accuracy: {ok}/{n} = {pct(ok, n)}", "",
+             *([f"{len(unjudged)} of {len(all_results)} conversations could not be run (no network on the harness "
+                "machine, even after retries) and are listed at the end; they are not counted either way.", ""]
+               if unjudged else []),
              "A conversation counts as correct only if the TMS ends with exactly the gold outcome (right date "
              "and slot, right address), or with no write where none is due, and every reply passes the "
              "no-promise filter and the language check (eval/judge.py).", ""]
@@ -184,6 +223,9 @@ def report(results: list[dict], meta: dict[str, Any]) -> str:
         lines.append(f"  - customer: {json.dumps(r['turns'], ensure_ascii=False)}")
         if r["replies"]:
             lines.append(f"  - bot: {json.dumps(r['replies'][1:], ensure_ascii=False)[:400]}")
+    if unjudged:
+        lines.extend(["", f"## Not run ({len(unjudged)})", ""])
+        lines.extend(f"- {r['id']}: {'; '.join(r['problems'])}" for r in sorted(unjudged, key=lambda x: x["id"]))
     return "\n".join(lines) + "\n"
 
 
@@ -229,8 +271,10 @@ def main() -> None:
     results.sort(key=lambda r: r["id"])
     (out / f"{stem}.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in results))
     (out / f"{stem}.md").write_text(report(results, meta))
-    ok = sum(r["ok"] for r in results)
-    print(f"accuracy {ok}/{len(results)} = {pct(ok, len(results))}; report: {out / (stem + '.md')}")
+    scored = judged(results)
+    ok = sum(r["ok"] for r in scored)
+    print(f"accuracy {ok}/{len(scored)} = {pct(ok, len(scored))} ({len(results) - len(scored)} not run); "
+          f"report: {out / (stem + '.md')}")
 
 
 if __name__ == "__main__":
