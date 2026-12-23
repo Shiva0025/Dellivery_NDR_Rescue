@@ -1,14 +1,19 @@
 name: keep-warm
 
-# Render's free plan sleeps after 15 minutes without traffic. A sleeping service takes about a minute
-# to answer its first request and runs no background jobs (poller, reminders, outbox retries).
-# This pings /livez, which never touches the database (so Neon can still sleep), every 10 minutes.
-# Turn it on by setting the repository variable LIVE_URL to the Render URL
-# (Settings > Secrets and variables > Actions > Variables). GitHub can delay scheduled runs; an
-# external monitor pinging /livez every 5 minutes is more punctual.
+# Backup wake-up for the free Render deploy. The app keeps itself awake by GETting its own public
+# /livez every KEEP_WARM_MINUTES (render.yaml), but that cannot restart a service Render has already
+# spun down (after a restart or a quiet spell). A normal wake-up holds the first request ~50 s and then
+# answers 200; on 22-23 Dec Render instead answered 502 ("x-render-routing: no-deploy") for hours.
+# So this keeps asking for up to ~5 minutes until /livez answers 200, and fails loudly if it never does.
+#
+# GitHub runs scheduled workflows late or skips them under load (on 22-23 Dec 2026 a */10 schedule ran
+# twice in 11 hours), so this is a backup, not the keep-warm itself. An external uptime monitor on
+# /livez (GET or HEAD, every 5 minutes) is the punctual option. Hourly also keeps a private repo well
+# inside the free Actions minutes. Turn it on by setting the repository variable LIVE_URL to the
+# Render URL (Settings > Secrets and variables > Actions > Variables).
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -17,9 +22,21 @@ jobs:
   ping:
     if: ${{ vars.LIVE_URL != '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 8
     steps:
-      - name: Ping /livez
+      - name: Ping /livez until it answers
         env:
           LIVE_URL: ${{ vars.LIVE_URL }}
-        run: curl -fsS --max-time 90 --retry 2 --retry-delay 10 "${LIVE_URL%/}/livez"
+        run: |
+          url="${LIVE_URL%/}/livez"
+          for attempt in $(seq 1 20); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 "$url" || true)
+            if [ "$code" = "200" ]; then
+              echo "up (attempt $attempt)"
+              exit 0
+            fi
+            echo "attempt $attempt: HTTP $code, waiting"
+            sleep 15
+          done
+          echo "::error::$url did not answer 200 within about 5 minutes"
+          exit 1

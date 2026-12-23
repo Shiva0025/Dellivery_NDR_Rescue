@@ -459,3 +459,66 @@ async def test_polling_an_unchanged_feed_sends_no_sql(agent_env):
     advance(env, 1)
     again = await poller.run_once()
     assert again.contacted == 0 and again.known == 8 and sql.n == 0
+
+
+# ------------------------------------------------------------------ keep-warm (Render free plan)
+
+
+async def test_keep_warm_pings_the_public_livez_without_sql_or_a_tms_key(agent_env):
+    import httpx
+
+    from app.jobs import keep_warm_ping
+    env = agent_env
+    env.services.settings.public_base_url = "https://ndr.example.com/"
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(200, json={"status": "ok"})
+
+    sql = SQLCounter(env)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        assert await keep_warm_ping(env.services, http)
+    assert seen == ["https://ndr.example.com/livez"] and sql.n == 0  # the public URL, and Neon can sleep
+
+
+async def test_keep_warm_failure_is_logged_not_raised(agent_env):
+    import httpx
+
+    from app.jobs import keep_warm_ping
+    env = agent_env
+    env.services.settings.public_base_url = "https://ndr.example.com"
+
+    def asleep(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(502)
+
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no route")
+
+    for handler in (asleep, down):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            assert await keep_warm_ping(env.services, http) is False
+
+
+async def test_keep_warm_loop_runs_only_when_configured(agent_env):
+    env = agent_env
+    s = env.services.settings
+    assert s.tms_api_key in ("", None)  # no poller: keep-warm must not depend on the TMS key
+
+    async def loops() -> set[str]:
+        worker = BackgroundWorker(env.services)
+        worker.start()
+        names = {t.get_name() for t in worker.tasks}
+        await worker.stop()
+        return names
+
+    assert await loops() == {"scheduler"}  # off by default
+    s.keep_warm_minutes = 5
+    assert await loops() == {"scheduler"}  # no public URL known: nothing to ping
+    s.public_base_url = "https://ndr.example.com"
+    assert await loops() == {"scheduler", "keep-warm"}
+
+
+async def test_livez_answers_head_for_uptime_monitors(agent_env):
+    r = await agent_env.http.head("/livez")
+    assert r.status_code == 200

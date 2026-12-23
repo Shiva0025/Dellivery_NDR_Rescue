@@ -62,9 +62,10 @@ async def wake_scheduler_after_api_requests(request: Request, call_next):
     return response
 
 
-@app.get("/livez")
+@app.api_route("/livez", methods=["GET", "HEAD"])
 async def livez() -> dict[str, str]:
-    """Liveness without touching the database: Render's health check and keep-warm pings use this."""
+    """Liveness without touching the database: Render's health check and keep-warm pings use this.
+    HEAD is allowed because some uptime monitors send HEAD by default."""
     return {"status": "ok", "version": __version__}
 
 

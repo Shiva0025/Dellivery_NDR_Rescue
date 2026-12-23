@@ -36,6 +36,12 @@ services:
       # Render) is used to register the TMS webhook.
       - key: INGEST_MAX_AGE_HOURS
         value: "2"
+      # Free web services spin down after 15 minutes without inbound traffic (background jobs stop; the
+      # next request waits ~50 s for a boot, and on 22-23 Dec one wake-up failed with 502 for hours).
+      # The app GETs its own public /livez every 5 minutes, through Render's router, to stay up;
+      # /livez sends no SQL, so Neon still sleeps when nothing happens.
+      - key: KEEP_WARM_MINUTES
+        value: "5"
       # Sandbox NDRs all share one phone number, so a STOP must only block that shipment here.
       - key: OPT_OUT_SCOPE
         value: shipment

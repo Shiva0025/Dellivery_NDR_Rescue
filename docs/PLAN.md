@@ -43,7 +43,7 @@
   - a fixed Idempotency-Key per write
   - no retry on 4xx
 - [x] A **fake TMS** for tests that injects 500s, 429s and "commit then 500" (the lost acknowledgement). 27 tests pass.
-- [x] Deploy the skeleton and confirm `/healthz` works in incognito. _(Done on Day 3, on free tiers: Render web service at https://dellivery-ndr-rescue-n3be.onrender.com with Neon Postgres in Singapore, kept warm by `keep-warm.yml`. 20/20 eval conversations against the live URL.)_
+- [x] Deploy the skeleton and confirm `/healthz` works in incognito. _(Done on Day 3, on free tiers: Render web service at https://dellivery-ndr-rescue-n3be.onrender.com with Neon Postgres in Singapore. Kept awake by the app pinging its own public `/livez` every 5 minutes since 23 Dec, after GitHub's 10-minute keep-warm schedule ran only twice overnight and the service fell asleep; `keep-warm.yml` is now an hourly backup. 20/20 eval conversations against the live URL.)_
 
 ### Day 2: Wed 23 Dec. The conversation engine (done on Tue 22 Dec)
 - [x] Reviewed the Day 1 code and fixed 12 bugs, each with a regression test in `tests/test_day1_fixes.py`. Migration 0002 was checked on SQLite and Postgres 16.
@@ -76,7 +76,7 @@
 - [x] Extra: 60 holdout conversations with new phrasings, gold fixed before the first run: 51/60 (85%) at first. The 4 causes are fixed and the set is now a regression test, so it no longer measures unseen messages.
 
 ### Day 4: Fri 25 Dec. Ops console and customer chat
-- [ ] **Open, decide first:** the demo ingest window (the deploy uses 2 h for now). With `INGEST_MAX_AGE_HOURS=24` and 2-minute reminders, a fresh sandbox key gave 381 web chats, all `HANDED_OFF` within minutes (a 2 h window gave 27). That would swamp the console and its metrics. Choose the window, or seed the demo on purpose, before building the console.
+- [x] **Decided 23 Dec:** keep the 2 h ingest window and add a "seed demo NDRs" button; build the console as plain HTML + JS served by FastAPI (no build step, same free service). Background: the demo ingest window (the deploy uses 2 h for now). With `INGEST_MAX_AGE_HOURS=24` and 2-minute reminders, a fresh sandbox key gave 381 web chats, all `HANDED_OFF` within minutes (a 2 h window gave 27). That would swamp the console and its metrics. Choose the window, or seed the demo on purpose, before building the console.
 - [ ] Login with 2 test users and their roles.
 - [ ] Live shipment list with filters (SSE), conversation view, merged timeline and outbox status.
 - [ ] Takeover and release. Agent replies go through the safety filter. Manual action buttons use the same outbox.
@@ -138,5 +138,5 @@
 
 ## Open decisions (confirm before Day 1 coding)
 - Stack: Python/FastAPI + React (proposed), or a TypeScript-only stack.
-- Host: Render's free web service, kept awake by a 10-minute ping, with Neon's free Postgres (Render's free Postgres expires after 30 days). No budget, so the agent runs on rules only.
+- Host: Render's free web service, kept awake by pinging its own public `/livez` every 5 minutes, with Neon's free Postgres (Render's free Postgres expires after 30 days). No budget, so the agent runs on rules only.
 - LLM: Opus 5.5 at low effort by default. Switch to Haiku 5.5 only if the eval shows equal accuracy.

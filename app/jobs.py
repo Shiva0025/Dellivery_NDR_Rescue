@@ -7,6 +7,7 @@
 - outbox retries: a TMS write that was still pending when the customer was answered is retried with
   the same idempotency key until it lands (or is rejected), and the customer then gets the result.
 - the NDR poller (app/ingest.py), and one webhook registration at start-up.
+- keep-warm: a GET to the app's own public /livez, so Render's free plan does not spin it down.
 
 Each job selects candidate ids first, then re-checks every candidate under its locks in a fresh
 session, so a customer message arriving at the same moment always wins.
@@ -18,6 +19,7 @@ import logging
 import uuid
 from datetime import datetime, timedelta
 
+import httpx
 from sqlalchemy import and_, func, or_, select
 
 from app.agent.conversations import is_locally_opted_out, store_messages, turn_context
@@ -207,9 +209,34 @@ async def scheduler_pass(svc: Services) -> dict[str, int]:
     return result
 
 
+async def keep_warm_ping(svc: Services, http: httpx.AsyncClient | None = None) -> bool:
+    """GET this service's own public /livez. The request leaves the instance and comes back in through
+    Render's router like any visitor's, which is what Render counts as inbound traffic (a request to
+    localhost would not be). /livez sends no SQL, so the database can still sleep."""
+    url = svc.settings.public_base_url.rstrip("/") + "/livez"
+    try:
+        if http is None:
+            async with httpx.AsyncClient(timeout=30, headers={"User-Agent": "dellivery-ndr-rescue keep-warm"}) as c:
+                r = await c.get(url)
+        else:
+            r = await http.get(url)
+    except httpx.HTTPError as exc:
+        log.warning("keep-warm ping failed: %s", type(exc).__name__)
+        return False
+    if r.status_code != 200:
+        log.warning("keep-warm ping got HTTP %s", r.status_code)
+        return False
+    return True
+
+
+async def _nothing() -> None:
+    return None
+
+
 class BackgroundWorker:
-    """Two loops: the scheduler (every `scheduler_interval_seconds`) and the poller (every
-    `poll_interval_seconds`, only when TMS_API_KEY is set). Errors are logged and the loop goes on."""
+    """Up to three loops: the scheduler (every `scheduler_interval_seconds`), the poller (every
+    `poll_interval_seconds`, only when TMS_API_KEY is set) and keep-warm (every `keep_warm_minutes`,
+    only when it is set and the public URL is known). Errors are logged and the loop goes on."""
 
     def __init__(self, svc: Services):
         self.svc = svc
@@ -218,13 +245,19 @@ class BackgroundWorker:
         # Registration is retried until it works: a TMS or DNS outage at boot must not leave the deploy
         # on polling alone until the next restart. None = registered, or not configured.
         self.webhook_retry_at: datetime | None = svc.clock()
+        self.keep_warm_http: httpx.AsyncClient | None = None  # tests pass a mock transport here
 
     def start(self) -> None:
-        self.tasks.append(asyncio.create_task(self._loop("scheduler", self.svc.settings.scheduler_interval_seconds,
-                                                         self._scheduler_tick)))
+        s = self.svc.settings
+        self.tasks.append(asyncio.create_task(self._loop("scheduler", s.scheduler_interval_seconds,
+                                                         self._scheduler_tick), name="scheduler"))
         if self.poller is not None:
-            self.tasks.append(asyncio.create_task(self._loop("poller", self.svc.settings.poll_interval_seconds,
-                                                             self._poll_tick, first=self._first_poll)))
+            self.tasks.append(asyncio.create_task(self._loop("poller", s.poll_interval_seconds,
+                                                             self._poll_tick, first=self._first_poll), name="poller"))
+        if s.keep_warm_minutes > 0 and s.public_base_url:
+            # The first ping waits one interval: at start-up the instance is not behind the router yet.
+            self.tasks.append(asyncio.create_task(self._loop("keep-warm", s.keep_warm_minutes * 60,
+                                                             self._keep_warm_tick, first=_nothing), name="keep-warm"))
 
     async def stop(self) -> None:
         for task in self.tasks:
@@ -237,6 +270,9 @@ class BackgroundWorker:
         result = await scheduler_pass(self.svc)
         if any(result.values()):
             log.info("scheduler: %s", result)
+
+    async def _keep_warm_tick(self) -> None:
+        await keep_warm_ping(self.svc, self.keep_warm_http)
 
     async def _first_poll(self) -> None:
         await self._poll_tick()

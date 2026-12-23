@@ -51,6 +51,10 @@ class Settings(BaseSettings):
     # Public URL of this service, for the TMS webhook. Render sets RENDER_EXTERNAL_URL itself.
     public_base_url: str = Field(default="", validation_alias=AliasChoices("PUBLIC_BASE_URL", "RENDER_EXTERNAL_URL"))
     webhook_register: bool = True
+    # Render's free plan spins a web service down after 15 minutes without inbound traffic: background
+    # jobs stop and the next request waits about 50 s for a boot. Every keep_warm_minutes the app GETs
+    # its own public /livez (no SQL, so Neon still sleeps). 0 = off; the free deploy sets 5 (render.yaml).
+    keep_warm_minutes: int = 0
     slot_windows: str = "morning:09-12,afternoon:12-16,evening:16-19"
 
     session_secret: str = "dev-only-change-me"
