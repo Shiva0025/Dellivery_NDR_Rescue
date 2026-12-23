@@ -1,16 +1,23 @@
-"""FastAPI entry point: health check, the eval API, and (later days) the console and web chat."""
+"""FastAPI entry point: health checks, the eval API, the ops console, the customer web chat and the
+TMS webhook. One service serves all of it (Render's free hours cover one always-on service)."""
 
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
 from app import __version__
+from app.api.chat import conversation_for
+from app.api.chat import router as chat_router
+from app.api.console import router as console_router
 from app.api.eval import router as eval_router
 from app.api.webhooks import router as webhooks_router
+from app.auth import ensure_users
 from app.config import get_settings
 from app.db import get_engine
 from app.jobs import BackgroundWorker
@@ -18,6 +25,11 @@ from app.logging_setup import configure_logging
 from app.services import build_services
 
 log = logging.getLogger("app")
+
+STATIC = Path(__file__).parent / "static"
+# The console and chat pages load only their own files; nothing inline, nothing from elsewhere.
+PAGE_CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
+            "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 
 
 @asynccontextmanager
@@ -31,6 +43,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if getattr(app.state, "services", None) is None:
         app.state.services = build_services(settings)
     log.info("llm extractor: %s", "on" if app.state.services.llm else "off (rules only)")
+    try:
+        if await ensure_users(app.state.services):
+            log.info("console users created or updated")
+    except Exception:  # the console stays locked, but the agent and eval API keep working
+        log.exception("could not create the console users")
     worker = None
     if settings.background_jobs_enabled:
         worker = BackgroundWorker(app.state.services)
@@ -46,6 +63,22 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="Dellivery NDR Rescue", version=__version__, lifespan=lifespan)
 app.include_router(eval_router)
 app.include_router(webhooks_router)
+app.include_router(console_router)
+app.include_router(chat_router)
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    # Chat links carry their token in the path: never send it to another site as a referrer.
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    path = request.url.path
+    if path.startswith(("/console", "/chat", "/static")):
+        response.headers.setdefault("Content-Security-Policy", PAGE_CSP)
+        response.headers.setdefault("X-Frame-Options", "DENY")
+    return response
 
 
 @app.middleware("http")
@@ -83,6 +116,23 @@ async def healthz() -> JSONResponse:
     return JSONResponse(body, status_code=200 if db_ok else 503)
 
 
-@app.get("/")
-async def root() -> dict[str, str]:
-    return {"service": "Dellivery NDR Rescue", "docs": "/docs", "health": "/healthz"}
+@app.get("/", response_model=None)
+async def root(request: Request) -> Response | dict[str, str]:
+    """Browsers go to the ops console; API clients get a short index."""
+    if "text/html" in request.headers.get("accept", ""):
+        return RedirectResponse("/console", status_code=307)
+    return {"service": "Dellivery NDR Rescue", "console": "/console", "docs": "/docs", "health": "/healthz"}
+
+
+@app.get("/console", include_in_schema=False)
+async def console_page() -> FileResponse:
+    return FileResponse(STATIC / "console.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/chat/{token}", include_in_schema=False)
+async def chat_page(token: str, request: Request) -> FileResponse:
+    try:
+        conversation_for(request.app.state.services, token)
+    except HTTPException:
+        return FileResponse(STATIC / "chat-invalid.html", status_code=404)
+    return FileResponse(STATIC / "chat.html", headers={"Cache-Control": "no-cache"})

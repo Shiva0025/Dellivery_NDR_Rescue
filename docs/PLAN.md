@@ -20,7 +20,7 @@
 | TMS integration | 15 | `app/tms/` with a fake-TMS fault tests suite (Days 1–2) |
 | Conversation agent | 20 | State machine, NLU and templates, plus the 300-conversation eval (Days 2–3) |
 | Write-back | 15 | Outbox, reconcile and timeline (Day 3) |
-| Ops console | 15 | React console with SSE, takeover and metrics (Day 4) |
+| Ops console | 15 | HTML + JS console served by FastAPI, live over SSE, with takeover, manual outcomes and metrics (Day 4) |
 | Safety | 10 | Masking, banned phrases and opt-out (Days 2–3) |
 | Engineering | 15 | Deploy on Day 1, CI tests, docs (all days) |
 | Bonus | +30 | Pincode coverage check and Tamil/Hindi script replies (nearly free), voice call (stretch) |
@@ -77,10 +77,10 @@
 
 ### Day 4: Fri 25 Dec. Ops console and customer chat
 - [x] **Decided 23 Dec:** keep the 2 h ingest window and add a "seed demo NDRs" button; build the console as plain HTML + JS served by FastAPI (no build step, same free service). Background: the demo ingest window (the deploy uses 2 h for now). With `INGEST_MAX_AGE_HOURS=24` and 2-minute reminders, a fresh sandbox key gave 381 web chats, all `HANDED_OFF` within minutes (a 2 h window gave 27). That would swamp the console and its metrics. Choose the window, or seed the demo on purpose, before building the console.
-- [ ] Login with 2 test users and their roles.
-- [ ] Live shipment list with filters (SSE), conversation view, merged timeline and outbox status.
-- [ ] Takeover and release. Agent replies go through the safety filter. Manual action buttons use the same outbox.
-- [ ] Metrics strip:
+- [x] Login with 2 test users and their roles.
+- [x] Live shipment list with filters (SSE), conversation view, merged timeline and outbox status.
+- [x] Takeover and release. Agent replies go through the safety filter. Manual action buttons use the same outbox.
+- [x] Metrics strip:
   - contacted, and % within 30 min
   - resolved
   - % rescued (booked)
@@ -89,8 +89,8 @@
   - ₹ per saved shipment
   - handoffs
   - opt-outs
-- [ ] WhatsApp-style customer chat page (`/chat/{token}`) and a demo "seed 20 NDRs" button.
-- [ ] Brand settings page (G2): tone, allowed actions, languages.
+- [x] WhatsApp-style customer chat page (`/chat/{token}`) and a demo "seed NDRs" button (up to 8 per click, cooldown: each costs 2 requests from the key's 30 a minute).
+- [ ] Brand settings page (G2): tone, allowed actions, languages. _(Moved to Day 5: it has to change what the engine does, and the 300-sample replay must stay identical with the defaults.)_
 
 ### Day 5: Sat 26 Dec. Hardening and docs
 - [ ] Tests:
@@ -134,9 +134,9 @@
    - a sample QA review of 5% of conversations
 
 ## Draft "What you built, in 3 lines" (≤ 600 chars)
-> A multilingual (EN/HI/Hinglish/Tamil) chat agent that reaches every Dellivery NDR customer within 30 min, agrees on a fix (new slot, pincode-checked address, prepaid, or confirmed RTO), and writes it exactly once to the flaky TMS, with idempotency keys, reconcile-on-lost-ack and a full timeline. FastAPI + Postgres + React ops console with live takeover and metrics; rules-first NLU (an optional Claude fallback sees only PII-masked text), and templated replies make discount promises impossible. Next: WhatsApp Business API, voice fallback, and outcome changes.
+> A multilingual (EN/HI/Hinglish/Tamil) chat agent that reaches every Dellivery NDR customer within 30 min, agrees on a fix (new slot, pincode-checked address, prepaid, or confirmed RTO), and writes it exactly once to the flaky TMS, with idempotency keys, reconcile-on-lost-ack and a full timeline. FastAPI + Postgres, with a live ops console for takeover and metrics; rules-first NLU (an optional Claude fallback sees only PII-masked text), and templated replies make discount promises impossible. Next: WhatsApp Business API, voice fallback, and outcome changes.
 
 ## Open decisions (confirm before Day 1 coding)
-- Stack: Python/FastAPI + React (proposed), or a TypeScript-only stack.
+- Stack: Python/FastAPI; the console and web chat are plain HTML + JS served by FastAPI (decided 23 Dec instead of React).
 - Host: Render's free web service, kept awake by pinging its own public `/livez` every 5 minutes, with Neon's free Postgres (Render's free Postgres expires after 30 days). No budget, so the agent runs on rules only.
 - LLM: Opus 5.5 at low effort by default. Switch to Haiku 5.5 only if the eval shows equal accuracy.

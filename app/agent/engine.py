@@ -217,6 +217,47 @@ class Turn:
             await self._execute(record_confirmation=False)
         return self.save()
 
+    async def agent_action(self, action: str, fields: dict[str, Any], actor: str, note: str) -> WriteOutcome:
+        """An ops agent books an outcome from the console (after taking over). Same draft, payload and
+        outbox row as a bot booking, so a second booking for this NDR is impossible either way. The
+        customer gets the usual confirmation only once the TMS has it; a conflict or rejection goes
+        back to the agent, not to the customer. Nothing here records a customer confirmation."""
+        conv = self.conv
+        already_booked = conv.state == "RESOLVED" and conv.final_outcome == action
+        was_pending = conv.state == "WRITE_PENDING"
+        previous = copy.deepcopy(self.draft)
+        self.draft = {"action": action, **fields}
+        self.event("AGENT_ACTION", actor=actor, action=action, note=note[:200])
+        result = await perform_write(self.ctx.session, self.ctx.tms, self.ndr, action, self._payload(),
+                                     self.ctx.now, actor=actor)
+        if result.status == "done" and result.replayed and already_booked:
+            self.draft = previous
+            return result  # a double click: nothing new in the TMS, so nothing new for the customer
+        if result.status == "done":
+            conv.state, conv.final_outcome, conv.resolved_at = "RESOLVED", action, self.ctx.now
+            self.sd["pending"] = None
+            key, params = self._done_message(action, result.data or {})
+            self.say(key, **params)
+            self.event("RESOLVED", actor=actor, action=action)
+        elif result.status == "pending" and result.code == "EARLIER_WRITE_UNRESOLVED":
+            # The customer's own write is still parked and the TMS cannot tell yet whether it landed.
+            # It stays the only write in flight; the agent tries again once it clears.
+            self.draft = previous
+        elif result.status == "pending":
+            conv.state = "WRITE_PENDING"  # the background retry lands it and tells the customer
+            self.say("pending.write")
+        else:
+            # Refused (another outcome is booked) or rejected by the TMS: nothing new was written, so the
+            # conversation keeps what it had. Its draft is what the bot repeats back to the customer.
+            self.draft = previous
+            if was_pending and result.status == "conflict":
+                # The parked write had landed after all: finish it as usual (replay, resolve, tell them).
+                await self._execute(record_confirmation=False)
+            elif was_pending:
+                conv.state = "HANDED_OFF"  # nothing is parked any more; ops decides what happens next
+                self.event("HANDED_OFF", actor=actor, reason=f"manual_action_rejected_{result.code}")
+        return result
+
     async def handle(self, text: str) -> list[str]:
         conv = self.conv
         if conv.state in ("OPTED_OUT", "SUPERSEDED"):
@@ -512,7 +553,8 @@ class Turn:
     def _payload(self) -> dict[str, Any]:
         d, action = self.draft, self.draft["action"]
         if action == "reattempt":
-            return {"date": d["date"], "slot": d["slot"], "note": "Customer confirmed via NDR rescue chat"}
+            return {"date": d["date"], "slot": d["slot"],
+                    "note": d.get("note") or "Customer confirmed via NDR rescue chat"}
         if action == "address":
             return {"line1": d["line1"], "landmark": d.get("landmark") or "",
                     "city": (self.ndr.address or {}).get("city") or "", "pincode": d["pincode"]}

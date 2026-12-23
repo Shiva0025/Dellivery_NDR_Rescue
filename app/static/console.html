@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NDR Rescue · Ops console</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/console.css">
+  <script src="/static/console.js" defer></script>
+</head>
+<body>
+  <section id="login" class="login" hidden>
+    <form id="login-form" class="card login-card">
+      <h1>NDR Rescue</h1>
+      <p class="muted">Ops console for failed cash-on-delivery attempts</p>
+      <label>Email <input id="login-email" type="email" autocomplete="username" required></label>
+      <label>Password <input id="login-password" type="password" autocomplete="current-password" required></label>
+      <button type="submit" class="primary">Log in</button>
+      <p id="login-error" class="error" role="alert"></p>
+      <p class="muted small">Test logins are listed in the project README.</p>
+    </form>
+  </section>
+
+  <div id="app" hidden>
+    <header class="topbar">
+      <div class="title">NDR Rescue <span class="muted">ops console</span></div>
+      <div class="live" id="live" title="Live updates">● live</div>
+      <div class="spacer"></div>
+      <button id="seed-btn" class="ghost" hidden>Seed demo NDRs</button>
+      <span id="seed-status" class="muted small"></span>
+      <span id="who" class="muted"></span>
+      <button id="logout-btn" class="ghost">Log out</button>
+    </header>
+
+    <section class="metrics" id="metrics" aria-label="Metrics"></section>
+
+    <main class="split">
+      <section class="queue card">
+        <div class="chips" id="chips" role="tablist" aria-label="Queues"></div>
+        <div class="filters">
+          <select id="f-reason" aria-label="Reason">
+            <option value="">All reasons</option>
+            <option value="CUSTOMER_NOT_REACHABLE">Not reachable</option>
+            <option value="ADDRESS_ISSUE">Address issue</option>
+            <option value="FUTURE_DELIVERY_REQUESTED">Later delivery</option>
+            <option value="CUSTOMER_REFUSED">Refused</option>
+            <option value="COD_NOT_READY">COD not ready</option>
+          </select>
+          <select id="f-brand" aria-label="Brand"><option value="">All brands</option></select>
+          <select id="f-channel" aria-label="Channel">
+            <option value="">All channels</option>
+            <option value="webchat">Web chat</option>
+            <option value="eval">Eval API</option>
+          </select>
+          <select id="f-language" aria-label="Language">
+            <option value="">All languages</option>
+            <option value="en">English</option>
+            <option value="hinglish">Hinglish</option>
+            <option value="hi">Hindi</option>
+            <option value="ta">Tamil</option>
+          </select>
+          <input id="f-q" type="search" placeholder="Search AWB" aria-label="Search AWB">
+        </div>
+        <div class="rows" id="rows"></div>
+      </section>
+
+      <section class="detail card" id="detail">
+        <p class="muted empty">Pick a shipment on the left.</p>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

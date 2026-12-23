@@ -1,0 +1,20 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: #d1d7db; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", "Noto Sans Tamil", sans-serif; font-size: 15px; }
+.phone { max-width: 480px; height: 100vh; margin: 0 auto; display: flex; flex-direction: column; background: #efeae2; }
+.bar { display: flex; gap: 10px; align-items: center; padding: 10px 14px; background: #075e54; color: #fff; }
+.avatar { width: 38px; height: 38px; border-radius: 50%; background: #25d366; display: grid; place-items: center; font-weight: 700; }
+.name { font-weight: 600; }
+.sub { font-size: 12px; opacity: .85; }
+.messages { flex: 1; overflow-y: auto; padding: 14px 10px; display: flex; flex-direction: column; gap: 6px; }
+.bubble { max-width: 82%; padding: 6px 9px 4px; border-radius: 8px; background: #fff; box-shadow: 0 1px 1px rgba(0,0,0,.08); white-space: pre-wrap; word-wrap: break-word; }
+.bubble.out { align-self: flex-end; background: #d9fdd3; }
+.bubble.in { align-self: flex-start; }
+.bubble .who { font-size: 12px; font-weight: 600; color: #175cd3; margin-bottom: 2px; }
+.bubble .time { font-size: 11px; color: #667781; text-align: right; margin-top: 2px; }
+.note { text-align: center; color: #54656f; }
+.composer { display: flex; gap: 8px; padding: 8px; background: #f0f2f5; }
+.composer input { flex: 1; border: none; border-radius: 20px; padding: 10px 14px; font: inherit; }
+.composer button { width: 44px; height: 44px; border-radius: 50%; border: none; background: #00a884; color: #fff; font-size: 18px; cursor: pointer; }
+.invalid { justify-content: center; align-items: center; text-align: center; padding: 24px; }
+.invalid h1 { font-size: 20px; }

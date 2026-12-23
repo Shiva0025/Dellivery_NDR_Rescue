@@ -200,6 +200,12 @@ class FakeTMS:
                 return 200, fake._view(awb)
             return idempotent(idempotency_key, apply)
 
+        @app.post("/v1/sandbox/ndr")
+        async def sandbox_ndr(body: dict):
+            n = fake.add_ndr(body.get("reason_code") or "CUSTOMER_NOT_REACHABLE", language=body.get("language"))
+            n["customer"]["name"] = body.get("customer_name") or n["customer"]["name"]
+            return copy.deepcopy(n)
+
         @app.post("/v1/webhooks")
         async def webhooks(body: dict):
             fake.webhooks.append(body.get("url", ""))

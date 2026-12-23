@@ -2,9 +2,9 @@
 
 An AI agent that reaches every cash-on-delivery customer whose delivery failed (an **NDR**, non-delivery report) within 30 minutes. It chats with them in their language (English, Hindi, Hinglish, Tamil), agrees on a fix and writes that one outcome back to Dellivery's TMS before the parcel is sent back to the brand (**RTO**, return to origin). The fix can be a new delivery slot, a corrected address, a switch to prepaid or a confirmed return. The NDR desk watches every conversation live and can take any of them over.
 
-> Status: **Day 3 of 5**. The service now finds NDRs on its own: a poller plus the TMS webhook, with the opener sent on ingest. It also sends one reminder, hands silent customers to ops, and retries parked TMS writes in the background. A live eval harness runs the 300 pilot conversations against the real TMS sandbox (results below). The deploy runs on free tiers (Render's free web service and Neon's free Postgres) with the agent on rules only. Day 2 was the conversation engine and the eval endpoints; Day 1 was the TMS client, data model and deploy pipeline. See [`docs/PLAN.md`](docs/PLAN.md) for the 5-day plan, [`docs/discovery.md`](docs/discovery.md) for the discovery note and [`ARCHITECTURE.md`](ARCHITECTURE.md) for the design.
+> Status: **Day 4 of 5**. The ops console and the customer web chat are live: a filterable queue with live updates, the conversation and timeline view, takeover and release, agent replies under the same no-promise filter, outcomes booked by hand through the same exactly-once outbox, metrics, and a demo seeding button. Day 3 made the service find NDRs on its own (poller plus webhook), send one reminder, hand silent customers to ops and retry parked TMS writes; a live harness runs the 300 pilot conversations against the real sandbox (results below). Day 2 was the conversation engine and the eval endpoints; Day 1 the TMS client, data model and deploy pipeline. The deploy runs on free tiers (Render web service, Neon Postgres) with the agent on rules only. See [`docs/PLAN.md`](docs/PLAN.md) for the 5-day plan, [`docs/discovery.md`](docs/discovery.md) for the discovery note and [`ARCHITECTURE.md`](ARCHITECTURE.md) for the design.
 
-- **Live link:** https://dellivery-ndr-rescue-n3be.onrender.com (health: [`/healthz`](https://dellivery-ndr-rescue-n3be.onrender.com/healthz); the eval API is enabled). Free Render instance with Neon Postgres, rules only. On the deployed app, 20 pilot conversations scored 20/20 (median reply 0.32 s)
+- **Live link:** https://dellivery-ndr-rescue-n3be.onrender.com — opens the ops console (test logins below); health: [`/healthz`](https://dellivery-ndr-rescue-n3be.onrender.com/healthz); the eval API is enabled. Free Render instance with Neon Postgres, rules only. On the deployed app, 20 pilot conversations scored 20/20 (median reply 0.32 s)
 - **Submission deadline:** Sun 27 Dec 2026, 11:59 PM IST. The live link must stay up until 31 Jan 2027.
 
 ---
@@ -40,7 +40,7 @@ An AI agent that reaches every cash-on-delivery customer whose delivery failed (
    - contacted, and time to first contact (% within 30 min)
    - resolved
    - % saved: an outcome booked in the TMS
-   - % delivered: confirmed by a later delivery event
+   - % delivered: confirmed by a later delivery event (shown as n/a: the sandbox has no delivery events)
    - median time to resolve
    - INR per saved shipment
 6. **Privacy.** No phone numbers or addresses go to the LLM or into logs. They are masked before any prompt or log line is written.
@@ -58,12 +58,15 @@ Enabled only when `EVAL_ENDPOINTS_ENABLED=true`.
 
 Errors: an unknown AWB or conversation id returns `404`, a wrong `tms_api_key` returns `401`, and a TMS that stays down while the conversation starts returns `503`. Once the customer has confirmed, a TMS outage does **not** become an error. The reply says the booking is being confirmed, and the same outbox row is retried on the next message, so the TMS still ends up with exactly one write. Starting again on the same AWB opens a new conversation and silences the old one. An opted-out customer gets an empty `messages` list.
 
-Two more routes were added; the required ones are unchanged:
+More routes were added; the required ones are unchanged:
 
 | Method & path | What it is for |
 |---|---|
 | `GET /api/eval/conversations/{id}` | Read-only view, also behind `EVAL_ENDPOINTS_ENABLED`: the full transcript (including a reminder sent while the customer was silent), the state, the LLM cost, and one timeline merging our events with the TMS `timeline[]`. `?timeline=false` skips the TMS call. |
 | `POST /api/webhooks/tms/{token}` | TMS `ndr.created` webhook, registered at start-up when `TMS_API_KEY` and a public URL are set. The body only names an AWB; the NDR is always re-read from the TMS with our own key. |
+| `GET /console` · `/api/console/*` | Ops console (login required): queue, conversation view, takeover/release, replies, manual outcomes, metrics, demo seeding, and `GET /api/console/stream` (server-sent events). |
+| `GET /chat/{token}` · `/api/chat/{token}` | The customer's web chat. The token is the conversation id plus an HMAC, so links cannot be guessed; the console shows each conversation's link. |
+| `GET /livez` | Liveness without a database call (Render's health check and the keep-warm ping); also answers `HEAD`. |
 
 Example (sandbox key from below):
 
@@ -88,7 +91,7 @@ pip install -r requirements-dev.txt
 pre-commit install                      # gitleaks and ruff run on every commit
 alembic upgrade head
 uvicorn app.main:app --reload           # http://localhost:8000/healthz
-pytest -q                               # 209 tests, no network: fault injection, flows, jobs, 300 + 60 replays
+pytest -q                               # 279 tests, no network: fault injection, flows, jobs, console, 300 + 60 replays
 ```
 
 To get a TMS sandbox key and smoke-test the real sandbox (read-only, walks all pages under the rate limit):
@@ -115,16 +118,20 @@ All configuration is listed in [`.env.example`](.env.example). Never commit `.en
 | Limit | What we do about it |
 |---|---|
 | Render's free Postgres expires after 30 days, before the 31 Jan cut-off | The database is on Neon's free plan, which does not expire |
-| A free web service sleeps after 15 min without inbound traffic: background jobs (poller, reminders) stop and the next request waits about 50 s for a boot (measured). On 22–23 Dec a wake-up failed outright: Render answered `502` for hours | The app pings its own public `/livez` every 5 minutes, so it does not go to sleep. GitHub's scheduler proved unreliable as the only keep-warm (a 10-minute schedule ran twice in 11 hours), so it is now an hourly backup. Render's 750 free hours a month cover one service around the clock (744 h in a 31-day month), so the console and web chat are served by this same service |
+| A free web service sleeps after 15 min without inbound traffic: background jobs (poller, reminders) stop and the next request waits about 50 s for a boot (measured). Overnight on 22–23 Dec a wake-up failed outright: Render answered `502` at each check from about 23:00 to 09:00 IST (cause not yet known) | The app pings its own public `/livez` every 5 minutes, so it does not go to sleep. GitHub's scheduler proved unreliable as the only keep-warm (a 10-minute schedule ran twice in 11 hours), so it is now an hourly backup. Render's 750 free hours a month cover one service around the clock (744 h in a 31-day month), so the console and web chat are served by this same service |
 | Neon's free plan has 100 compute-hours a month; a database that never sleeps would use about 186 at the smallest size, then be suspended until the next month (`SQLSTATE 53000`) | The app is quiet when idle: pings and health checks never touch the database, the scheduler only looks when something can be due (plus one look an hour), and the poller remembers the NDRs it has handled |
 | No budget for an LLM | Rules only (`LLM_ENABLED=false`) |
 
-### Test logins (planned)
+### Test logins
 
-| Role | Username | Password |
-|---|---|---|
-| NDR desk agent | `agent@dellivery.test` | _set at deploy_ |
-| Ops head (metrics) | `ops@dellivery.test` | _set at deploy_ |
+Open the live link (it goes to `/console`) and log in:
+
+| Role | Email | Password | Can |
+|---|---|---|---|
+| NDR desk agent | `agent@ndr.demo` | `agent-demo-2026` | see the queue and metrics, take over and release, reply, book an outcome by hand |
+| Ops head | `lead@ndr.demo` | `lead-demo-2026` | everything an agent can, plus **Seed demo NDRs** (fresh sandbox NDRs, contacted on the spot) |
+
+These are published demo accounts (`CONSOLE_USERS` in `.env.example`); a real deployment sets its own. To play the customer, open a conversation and click **Open customer chat**.
 
 ---
 
@@ -136,10 +143,10 @@ All configuration is listed in [`.env.example`](.env.example). Never commit `.en
 | M2 | Reliable TMS integration (pagination, 30 rpm, backoff, idempotency) | ✅ client, outbox and reconcile, tested against the fake TMS and the real sandbox. The poller reads every page at start-up and every 30 min, and otherwise only the last pages (about 3 requests a minute), at a lower priority than customer traffic. |
 | M3 | Multilingual agent (en / hi / hinglish / ta), confirm, one reminder, polite close | 🟡 agent done: an opener for each reason code, the customer's language and script, confirm before every write, corrections, IST dates (no Sundays, 3 days ahead, a concrete time window), polite close on abuse. One reminder after `REMINDER_AFTER_MINUTES` of silence, then a handoff to ops; nothing is ever written on silence. |
 | M4 | Write-back plus a chronological timeline for each shipment | 🟡 write-back done: an outbox with one outcome per NDR, a fixed idempotency key, and a check of the shipment before any retry (tested with lost acknowledgements). A write still pending after the reply is retried in the background with the same key and the customer is told the result. One merged, chronological timeline per shipment (ours plus the TMS `timeline[]`). |
-| M5 | Ops console: list, filters, conversation view, takeover, metrics | ⬜ Day 4. Takeover (`controller=human`) already silences the bot. |
+| M5 | Ops console: list, filters, conversation view, takeover, metrics | ✅ `/console` (plain HTML + JS served by FastAPI): one row per NDR with queue chips (needs agent, no reply, write pending, resolved…), filters, live updates over server-sent events; transcript, shipment (phone masked), outbox rows with their idempotency keys and the merged timeline; takeover/release (only the controller changes, so a parked write still lands); agent replies blocked after STOP and checked by the no-promise filter; outcomes booked by hand through the same outbox (a second booking is refused); metrics counted per NDR. A WhatsApp-style customer chat at `/chat/{token}`. |
 | M6 | PII masking, no false promises, STOP opt-out | ✅ logs masked (tracebacks included), only masked text goes to Claude and never address text, replies come only from templates with a banned-promise filter, STOP is honoured in every state |
 | G1 | Eval harness on the 300 sample conversations, plus INR per rescue | ✅ `eval/run_eval.py` against the real sandbox, through the production Docker image on Postgres: **300/300** (rules only: LLM off, 0 calls, so ₹0 per saved shipment; 183 shipments saved). Holdout of 60 conversations written later: 60/60 live now, but **51/60 (85%) on the first, blind run**: the fixes were made against it, so 85% is the honest figure for unseen phrasing. Reports in [`docs/eval/`](docs/eval/). |
-| G2 | Brand settings: tone, allowed actions, languages | ⬜ Day 4 |
+| G2 | Brand settings: tone, allowed actions, languages | ⬜ Day 5 (the table exists; the engine does not read it yet) |
 | Bonus | Pincode coverage check · replies in Tamil and Hindi script · (stretch) voice call after no reply | 🟡 coverage check (`serviceable`) and Tamil and Hindi script are done. Voice is a stretch goal. |
 
 ---
@@ -160,7 +167,11 @@ app/            FastAPI backend
   ingest.py     NDR poller (tail + full sweep) and webhook ingestion; opener on ingest     (Day 3)
   jobs.py       Background loops: reminder, no-reply handoff, outbox retries, poller      (Day 3)
   api/webhooks.py  TMS webhook receiver                                                  (Day 3)
-web/            Ops console and customer web chat (React + Vite)                        (Day 4)
+  api/console.py   Ops console API: queue, view, takeover, replies, manual outcomes, metrics, seeding (Day 4)
+  api/chat.py   Customer web chat API (signed links)                                      (Day 4)
+  auth.py       Console logins: scrypt hashes, signed session cookie, two roles           (Day 4)
+  events.py     In-memory change feed (published after each commit) and the SSE stream    (Day 4)
+  static/       Console and web chat pages: plain HTML + JS, no build step                (Day 4)
 eval/           Live harness (run_eval.py), the shared judge, and 60 holdout conversations (Day 3)
 scripts/        tms_smoke.py: a read-only check against the real sandbox
 tests/          Unit and integration tests, including a fake TMS with fault injection
@@ -176,6 +187,8 @@ data/           Synthetic pilot pack supplied by the organisers (ndr_events.json
 
 | Date | Tool | What it was used for | Human check |
 |---|---|---|---|
+| 2026-12-23 | Claude Code | Day 4: the ops console and customer web chat (auth, live change feed, queue, takeover, agent replies, manual outcomes through the outbox, metrics, demo seeding) with 61 tests, a stricter no-promise filter for agent text (4 languages), and smoke runs of the production image on Postgres against the real sandbox. Two advisor reviews shaped it: state untouched on takeover, no SQL from idle tabs, the TMS timeline fetched only on open; then fixes for a release that could book an outdated proposal, a refused manual action that changed what the bot said was booked, a write-pending chat that could be stranded or later mis-described, and live updates wiping a half-typed reply. | Review pending. 279 tests; smoke run 28/29 on the real sandbox (the miss was the script's own race with the poller's first sweep: queue and metrics agreed at 31 once it settled); typed input checked in headless Chrome |
+| 2026-12-23 | Claude Code | Diagnosed the overnight outage: GitHub ran the 10-minute keep-warm twice in 11 hours, Render put the service to sleep and later answered 502 at each check. Measured a normal cold wake (48 s), added a self-ping to the app's own `/livez`, and made the GitHub workflow an hourly backup. | Review pending. Checked live: no outside traffic for 22 minutes after the deploy, then `/livez` answered in 0.39 s (a cold wake takes about 48 s) |
 | 2026-12-22 | Claude Code | Moved the deploy to free tiers after the budget went to zero: Render's free web service kept warm by a ping, Neon's free Postgres (Render's expires in 30 days), rules only. Set up the Neon CLI and project, ran the migrations on Postgres 18, and measured that an idle pooled connection does not keep Neon awake. Made the background jobs send no SQL when idle so the database can sleep within the free quota, with tests that count SQL statements. | Reviewed by me |
 | 2026-12-22 | Claude Code | Day 3: built the poller (feed order probed on the sandbox) and webhook ingestion, the reminder and no-reply handoff scheduler, background outbox retries with backoff and a lease, a background priority in the rate limiter, the merged timeline, the read-only conversation view, migration 0003, and the live eval harness with a shared judge. Wrote 60 holdout conversations before running them (85% on the first run), then fixed the 4 causes. A live run of the Docker image on Postgres with the poller on found a bug SQLite had hidden: ingest flushed a conversation before its NDR (foreign key violation). Fixed, and SQLite now enforces foreign keys so the tests catch it. Also fixed: webhook registration is retried after a failed boot, and the harness no longer scores a network outage on its own machine as a wrong answer. Added optional rate-limit pacing after one run showed ~57 s waits. A review by a second model showed that run had used a lower local limit (20) and that pacing let poller requests slow customer reads: pacing is now per priority, measured live (table in ARCHITECTURE.md) and off by default. 43 new tests (209 in total). | Reviewed by me |
 | 2026-12-22 | Claude Code | Reviewed the Day 1 code and fixed 12 bugs, each with a regression test: an opt-out blocked after an outcome, a crash when a conversation restarts, unescaped AWB paths, an asyncio lock tied to one event loop, connect timeouts treated as possibly committed, a pagination cap, AWB digits masked as phones, unmasked tracebacks, naive SQLite datetimes, a Decimal cost, no warning for default secrets, one HTTP client per request. Then built Day 2: rules NLU, templates, IST dates, state machine, outbox write-back, Claude fallback with structured output on masked text, eval endpoints, migration 0002 (checked on SQLite and Postgres 16) and 139 new tests, including the 300-sample replay. Ran 8 live conversations against the real sandbox. | Reviewed by me |

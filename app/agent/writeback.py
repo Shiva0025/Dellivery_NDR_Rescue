@@ -84,13 +84,16 @@ def shipment_shows(action: str, payload: dict[str, Any], shipment: dict[str, Any
     return False
 
 
-async def _event(session: AsyncSession, ndr: NDR, type_: str, payload: dict[str, Any], now: datetime) -> None:
-    session.add(TimelineEvent(awb=ndr.awb, ndr_id=ndr.ndr_id, at=now, type=type_, actor="bot", payload=payload))
+async def _event(session: AsyncSession, ndr: NDR, type_: str, payload: dict[str, Any], now: datetime,
+                 actor: str = "bot") -> None:
+    session.add(TimelineEvent(awb=ndr.awb, ndr_id=ndr.ndr_id, at=now, type=type_, actor=actor, payload=payload))
 
 
 async def perform_write(
-    session: AsyncSession, tms: TMSClient, ndr: NDR, action: str, payload: dict[str, Any], now: datetime
+    session: AsyncSession, tms: TMSClient, ndr: NDR, action: str, payload: dict[str, Any], now: datetime,
+    actor: str = "bot",
 ) -> WriteOutcome:
+    """`actor` is who asked for the write, as shown in the timeline: bot, or agent:<email> from the console."""
     kind = kind_for(action)
     row = (await session.execute(
         select(OutboxWrite).where(OutboxWrite.ndr_id == ndr.ndr_id, OutboxWrite.kind == kind)
@@ -131,12 +134,12 @@ async def perform_write(
         result = await _call(tms, ndr.awb, action, payload, row.idempotency_key)
     except TMSRejected as exc:
         row.status, row.last_error = "FAILED_PERMANENT", f"{exc.code}: {exc.message}"
-        await _event(session, ndr, "TMS_WRITE_REJECTED", {"action": action, "code": exc.code}, now)
+        await _event(session, ndr, "TMS_WRITE_REJECTED", {"action": action, "code": exc.code}, now, actor)
         await session.commit()
         return WriteOutcome("rejected", code=exc.code, message=exc.message)
     except TMSAuthError:
         row.status, row.last_error = "FAILED_PERMANENT", "UNAUTHORIZED"
-        await _event(session, ndr, "TMS_WRITE_REJECTED", {"action": action, "code": "UNAUTHORIZED"}, now)
+        await _event(session, ndr, "TMS_WRITE_REJECTED", {"action": action, "code": "UNAUTHORIZED"}, now, actor)
         await session.commit()
         return WriteOutcome("rejected", code="UNAUTHORIZED")
     except TMSUnavailable as exc:
@@ -148,16 +151,16 @@ async def perform_write(
                 shipment = None
             if shipment is not None and shipment_shows(action, payload, shipment):
                 row.status, row.tms_response = "DONE", shipment
-                await _event(session, ndr, "TMS_WRITE_DONE", {"action": action, "reconciled": True}, now)
+                await _event(session, ndr, "TMS_WRITE_DONE", {"action": action, "reconciled": True}, now, actor)
                 await session.commit()
                 return WriteOutcome("done", data=shipment)
         row.next_try_at = now + retry_delay(row.attempts)
-        await _event(session, ndr, "TMS_WRITE_PENDING", {"action": action}, now)
+        await _event(session, ndr, "TMS_WRITE_PENDING", {"action": action}, now, actor)
         await session.commit()
         log.warning("write %s for %s still pending after retries", action, ndr.ndr_id)
         return WriteOutcome("pending", code="TMS_UNAVAILABLE")
 
     row.status, row.tms_response = "DONE", result.data
-    await _event(session, ndr, "TMS_WRITE_DONE", {"action": action, "replayed": result.replayed}, now)
+    await _event(session, ndr, "TMS_WRITE_DONE", {"action": action, "replayed": result.replayed}, now, actor)
     await session.commit()
     return WriteOutcome("done", data=result.data, replayed=result.replayed)

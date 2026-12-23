@@ -51,10 +51,10 @@ flowchart LR
 **Proposed stack:**
 
 - **Backend:** Python 3.12 + FastAPI, with SQLAlchemy and Alembic on Postgres.
-- **Front end:** React and Vite for the ops console and the customer chat, served as static files by FastAPI.
-- **Live updates:** Server-Sent Events (SSE).
+- **Front end:** plain HTML, CSS and JavaScript for the ops console and the customer chat (no build step), served by FastAPI from `app/static/` under a strict Content-Security-Policy (`script-src 'self'`, nothing inline). Decided on Day 4 instead of React: one free service serves everything, deploys stay fast, and every value is rendered with `textContent`.
+- **Live updates:** Server-Sent Events (SSE) fed by an in-memory change feed (`app/events.py`): a SQLAlchemy hook publishes the conversation and NDR ids of each commit, so no writer has to remember to announce changes, and an idle stream sends only heartbeats (no SQL, so the free database can sleep).
 - **Background jobs:** the poller, reminder and outbox jobs run inside the same process (one asyncio worker loop, with a Postgres advisory lock so only one instance runs them).
-- **Deploy:** one Docker container on Render's free plan (Singapore), kept awake by a 10-minute ping to `/livez`, plus Neon's free Postgres (Singapore, Postgres 18) over a direct connection, defined in `render.yaml`. Render's own free Postgres expires after 30 days, before the deadline. Database access goes through psycopg 3. Unit tests run on SQLite: the schema uses only portable column types (JSON rather than JSONB or ARRAY), so the same models and migrations work on both.
+- **Deploy:** one Docker container on Render's free plan (Singapore), kept awake by the app pinging its own public `/livez` every 5 minutes, plus Neon's free Postgres (Singapore, Postgres 18) over a direct connection, defined in `render.yaml`. Render's own free Postgres expires after 30 days, before the deadline. Database access goes through psycopg 3. Unit tests run on SQLite: the schema uses only portable column types (JSON rather than JSONB or ARRAY), so the same models and migrations work on both.
 
 Vercel-only hosting was rejected. The service needs a long-running poller and timers, and the live link must answer the evaluator until 31 Jan.
 
@@ -153,8 +153,8 @@ stateDiagram-v2
   WRITING --> HANDED_OFF: permanent failure
   COLLECTING --> CLOSED_POLITE: abuse
   OPENED --> OPTED_OUT: STOP (any state)
-  COLLECTING --> HUMAN: agent takeover (any state)
-  HUMAN --> COLLECTING: agent releases
+  HANDED_OFF --> COLLECTING: agent releases to the bot
+  HANDED_OFF --> RESOLVED: agent books an outcome by hand
   WRITING --> WRITE_PENDING: TMS still down after retries
   WRITE_PENDING --> RESOLVED: same outbox row retried on next message
   CLOSED_POLITE --> COLLECTING: customer comes back with a real request
@@ -163,6 +163,7 @@ stateDiagram-v2
 
 Implementation notes (Day 2, `app/agent/engine.py`):
 - **Silent states.** `OPTED_OUT` and `SUPERSEDED` never reply. `SUPERSEDED` means a newer conversation exists on the same AWB. With `controller=human`, the bot is silent except for STOP.
+- **Takeover is not a state (Day 4).** An agent can take over in any live state; that sets `controller=human` and leaves the state alone, so a parked write still lands. Release returns `HANDED_OFF` to `COLLECTING`; if the bot was waiting for a "yes" (`CONFIRMING`, or a hand-off with a proposal pending) and anyone wrote since, it repeats the proposal first. An agent's manual booking goes through the same outbox as `WRITING` (section 7).
 - **Handoff.** After 3 unclear or 3 off-topic messages, or when the customer writes HELP or asks for a person, the conversation is handed off.
 - **Reminder and no-reply handoff (Day 3).** While the bot is waiting on the customer, `REMINDER_AFTER_MINUTES` of silence brings **one** reminder, which repeats the open question (a pending confirmation is repeated, never assumed). `HANDOFF_AFTER_REMINDER_MINUTES` more of silence puts the conversation in the ops queue (`HANDED_OFF`, reason `no_reply`).
   - Nothing is sent and nothing is written at that point.
@@ -295,20 +296,23 @@ erDiagram
 
 ## 7. Operations console (M5)
 
-- **Shipment list.** Live over SSE. Filters: state, reason, brand, language, city, "needs human" and "opted out". Sorting by age.
-- **Conversation view.** Chat transcript, NDR details (PII visible only to logged-in staff), the merged timeline and the outbox status.
-- **Takeover.** "Take over" sets the controller to human and the bot goes silent. The agent types replies (still checked by the banned-phrase filter and STOP rules) or triggers the same write actions through confirm buttons. "Release" hands back to the bot.
-- **Metrics strip.**
-  - contacted, and % contacted within 30 min
-  - resolved
-  - % rescued (booked)
-  - delivered (when delivery events exist)
+- **Shipment list.** One row per NDR (its latest conversation; at the same instant the live one beats the one it superseded), newest first, live over SSE. Queue chips: needs agent (customer asked for a person, unclear or an outcome conflict), with agent, no reply (silent after the reminder; the bot still answers a late reply), write pending, in progress, resolved, closed, opted out. Filters: reason, brand, channel (web chat or eval API), language, AWB search.
+- **Conversation view.** Chat transcript, NDR details (phone masked to its last 4 digits even for staff), the outbox rows with their idempotency keys, earlier conversations on the same NDR, and the merged timeline. The TMS half of the timeline costs one request from that tenant's 30 a minute (an evaluator's key included), so it is fetched when a conversation is opened or after an action, never on a live update.
+- **Takeover.** "Take over" sets the controller to human (and the agent as assignee) and the bot goes silent; STOP still works. Only the controller changes, never the state, so a write parked in the outbox still lands. Another agent gets a 409; the ops head can reassign. "Release" hands back to the bot: a `HANDED_OFF` conversation returns to `COLLECTING` with its pending question. If the bot was waiting for a "yes" and anyone wrote since its proposal (the agent may have offered something else), release repeats the proposal first, so the next "yes" can only confirm what is on the screen.
+- **Agent replies.** Stored as `agent` messages and pushed to the customer's chat. Refused after STOP (re-checked under the conversation lock) and by the same no-promise filter as the templates, extended for free text ("I'll refund you", "paise wapas", "பணம் திரும்ப"...). Agent text gets a stricter rule on top: any sentence about a refund, discount, cashback or free delivery is refused unless it is negated ("we can't offer refunds" passes, "your refund has been processed" does not).
+- **Outcomes booked by hand.** The agent picks re-attempt (date and slot validated like the bot: no Sundays, 3 days ahead, slot still open), new address (pincode checked for coverage), prepaid or RTO, and must note how the customer agreed. The engine's `agent_action` builds the same draft and payload and calls the same `perform_write`, so the outbox's unique row and fixed key make a second booking impossible whoever asks (a double click replays; a different outcome is refused with 409). A refused or rejected action leaves the conversation's draft as it was, so the bot keeps describing what is really booked; if the conversation was waiting on a parked write that had landed after all, the refusal finishes it and tells the customer. While the customer's write is parked and the TMS still cannot say whether it landed, a different outcome is refused (409), never queued behind it. Timeline actor `agent:<email>`; no customer confirmation is recorded.
+- **Metrics strip** (counted per NDR, optionally per channel):
+  - contacted, and % contacted within 30 min of the failed attempt
+  - replied; resolved = saved + RTO
+  - saved and % saved: re-attempt, address or prepaid booked in the TMS (RTO is not a rescue)
+  - delivered: n/a, because it needs TMS delivery events after the re-attempt and the sandbox has none
   - median time to resolve
-  - INR per saved shipment
-  - handoffs
-  - opt-outs
+  - LLM INR per saved shipment (₹0 on the rules-only deploy)
+  - with ops (needs agent + with agent), no reply, opted out
 - **No-reply visibility.** The reminder and the handoff appear as timeline events. The live demo deploy uses `REMINDER_AFTER_MINUTES=2` so evaluators can watch it happen.
-- **Roles.** `agent` and `ops_head`. Session-cookie auth. Test logins are in the README.
+- **Roles and login.** `agent` and `ops_head` (also seeds demo NDRs). scrypt password hashes; a signed, expiring, HttpOnly, SameSite=Lax session cookie (Secure in production) that EventSource sends on its own. Users come from `CONSOLE_USERS` at start-up. Test logins are in the README.
+- **Demo seeding.** "Seed demo NDRs" creates up to 8 fresh sandbox NDRs on `TMS_API_KEY` (mixed reasons and languages) at background priority, with a cooldown, and ingests each one, so the opener goes out on the spot.
+- **Customer web chat.** `/chat/{token}`, a WhatsApp-style page; the token is the conversation id plus an HMAC. It posts to the same `post_message` as the eval API and listens to its own conversation's SSE stream for reminders and agent replies. In production the link would go out by SMS or WhatsApp.
 
 ---
 
@@ -323,6 +327,8 @@ erDiagram
 | Address extraction | Rules first, LLM on masked text as fallback | LLM on raw text: legal forbids addresses in AI logs |
 | Process model | One service with an in-process worker | A separate queue (Redis or Celery) adds infra for a 5-day pilot. Can split later |
 | Channel | Web chat built in (WhatsApp-style) | WhatsApp Business API needs approval. Telegram is a possible stretch |
+| Console front end | Plain HTML + JS served by FastAPI, live over SSE | React + Vite looks more polished but adds a Node build stage and a second toolchain; a second free Render service for it would exceed the 750 free hours |
+| Live updates | In-memory feed published after each commit (SQLAlchemy hook) | Polling the database from each open tab would keep the free Neon compute awake around the clock; Postgres LISTEN/NOTIFY needs a dedicated connection. One instance makes an in-memory feed enough |
 | Model | Opus 5.5 at low effort, measured against Haiku 5.5 by the eval | Picking the cheapest model blind could cost accuracy on hidden hard cases |
 | NLU order | Rules first, Claude only for turns the rules do not understand | Claude on every turn costs more and adds 1–3 s per reply. It also puts more customer text in third-party logs. Rules already get all 300 pilot samples right |
 | Refusals | Server-side fallbacks (`fallbacks: "default"`); a refusal or error means "unclear" | Without fallbacks, a refusal on a harmless message would make the bot ask again for no reason |

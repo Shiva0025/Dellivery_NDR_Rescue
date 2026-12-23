@@ -8,6 +8,7 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -43,6 +44,9 @@ class Services:
     # wakes it; `activity_seq` tells a pass that something happened while it was running.
     scheduler_due_at: datetime | None = None
     activity_seq: int = 0
+    # Demo seeding from the console (app/api/console.py): its progress, and the task running it.
+    seed: dict[str, Any] = field(default_factory=dict)
+    background: set[asyncio.Task] = field(default_factory=set)
 
     def __post_init__(self) -> None:
         if not self.windows:

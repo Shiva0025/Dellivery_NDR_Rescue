@@ -34,6 +34,19 @@ def keyed_hash(value: str) -> str:
     return hmac.new(salt, value.strip().encode(), hashlib.sha256).hexdigest()
 
 
+def chat_token(secret: str, conversation_id: object) -> str:
+    """The customer's web chat link: the conversation id plus an HMAC, so it cannot be guessed or edited."""
+    cid = str(conversation_id)
+    sig = base64.urlsafe_b64encode(hmac.new(f"chat:{secret}".encode(), cid.encode(), hashlib.sha256).digest())
+    return f"{cid}.{sig.decode().rstrip('=')[:22]}"
+
+
+def parse_chat_token(secret: str, token: str) -> str | None:
+    """The conversation id from a chat link, or None if the link was not made by us."""
+    cid, _, _ = token.partition(".")
+    return cid if cid and hmac.compare_digest(chat_token(secret, cid), token) else None
+
+
 def tenant_id_for_key(api_key: str) -> str:
     """Stable id for a TMS key. A plain hash prefix: it identifies the tenant, it cannot recover the key."""
     return "t_" + hashlib.sha256(api_key.encode()).hexdigest()[:16]

@@ -452,11 +452,57 @@ _BANNED = [re.compile(p, re.IGNORECASE) for p in (
     r"(refund|discount)\s+(milega|milegi|denge|de denge|mil jayega)",
     r"(रिफंड|छूट|कैशबैक)\s+(मिलेगा|मिलेगी|देंगे|मिल जाएगा)", r"मुफ़्त डिलीवरी", r"मुफ्त डिलीवरी",
     r"(ரீஃபண்ட்|தள்ளுபடி)\s+(கிடைக்கும்|தருவோம்|வழங்குவோம்)", r"இலவச டெலிவரி",
+    # Free-text replies from ops agents (console) are checked too, so also first-person promises
+    # ("I'll refund you", "we can give a discount") and "money back" / "no charge" in every language.
+    # "we can't offer refunds" and "order wapas bhej dein" (return the order) stay allowed.
+    r"\b(i|we)('ll|'d| will| would| can| could| shall| am going to| are going to)\s+(?!not\b|never\b)[^.?!]{0,60}"
+    r"\b(refund|discount|cashback|compensat\w*|voucher|money back|waive\w*)",
+    r"\bmoney back\b", r"\bfree of (cost|charge)\b", r"\bwaive\w*\b",
+    r"\bno (extra |additional |delivery |shipping )?(charge|fee)s?\b",
+    r"\b(paise|paisa|pese)\s+wapas\b", r"\bdelivery\s+free\b", r"\bfree\s+(mein|me)\b",
+    r"\b(refund|discount|cashback)\s+(kar|de)\s+(denge|dunga|dungi|doonga|doongi|diya jayega)\b",
+    r"पैसे\s+वापस", r"(रिफंड|छूट|कैशबैक)\s+(कर|दे)\s+(देंगे|दूंगा|दूँगा|दूंगी|दूँगी)",
+    r"பணம்\s+திரும்ப", r"(ரீஃபண்ட்|தள்ளுபடி|கேஷ்பேக்)\s+(தருகிறோம்|தருவேன்|தருவோம்|தரப்படும்)",
 )]
 
 
 def violates_policy(text: str) -> bool:
     return any(p.search(text) for p in _BANNED)
+
+
+# Free text from an ops agent gets a stricter rule than our own templates: a sentence that mentions a
+# refund, discount, cashback, money back or free delivery is refused unless it says it is NOT on offer
+# ("Your refund has been processed" and "refund ho jayega" are promises too).
+_MONEY_TOPIC = re.compile(
+    r"refund|discount|cash\s?back|voucher|compensat|money back|"
+    r"free (of cost|of charge|delivery|shipping|re-?attempt)|"
+    r"(delivery|re-?attempt|shipping)(\s+(is|are|will|would|be|now|also|completely|totally|absolutely|entirely|"
+    r"bilkul|hogi|hoga|hai|toh|to))*\s+free\b|"
+    r"(paise|paisa|pese)\s+wapas|रिफंड|छूट|कैशबैक|पैसे वापस|मुफ़्त|मुफ्त|"
+    r"ரீஃபண்ட்|தள்ளுபடி|கேஷ்பேக்|பணம் திரும்ப|இலவச", re.IGNORECASE)
+_NEGATED = re.compile(
+    r"\b(not|no|never|cannot|can't|cant|won't|unable|nahi|nahin|nhi|mat)\b|नहीं|ना\b|முடியாது|இல்லை|மாட்டோம்",
+    re.IGNORECASE)
+
+
+# Promises that read like negations: "we won't charge you", "no need to pay".
+_FREE_OF_CHARGE = re.compile(r"\b(won'?t|will not|don'?t|do not|no need to)\s+(be\s+)?(charg|pay)", re.IGNORECASE)
+
+
+# Polite fillers that contain a negative word but negate nothing: "No problem, your refund is done".
+_FILLER = re.compile(
+    r"\b(no (problems?|worries|issues?|need to worry)|not to worry|do not worry|never mind|"
+    r"koi (baat|dikkat|problem|tension) (nahi|nahin|nhi)|(chinta|tension|fikar|fikr) (mat|na|nahi)( \w+)?)\b|"
+    r"कोई (बात|दिक्कत|समस्या) नहीं|(चिंता|फिक्र|फ़िक्र) (मत|न|ना)( \S+)?|பரவாயில்லை|கவலை வேண்டாம்", re.IGNORECASE)
+
+
+def agent_text_violation(text: str) -> bool:
+    if violates_policy(text) or _FREE_OF_CHARGE.search(text):
+        return True
+    for sentence in re.split(r"[.!?।\n]+", text):
+        if _MONEY_TOPIC.search(sentence) and not _NEGATED.search(_FILLER.sub(" ", sentence)):
+            return True
+    return False
 
 
 def render(key: str, lang: str, **params: object) -> str:

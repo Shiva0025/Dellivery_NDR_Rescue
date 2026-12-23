@@ -273,12 +273,14 @@ class TMSClient:
         resp = await self._request("POST", "/v1/webhooks", route="/v1/webhooks", json={"url": url}, priority="write")
         return resp.json()
 
-    async def sandbox_create_ndr(self, reason_code: str, language: str, customer_name: str) -> dict[str, Any]:
-        """Sandbox only: create a fresh NDR (used by the eval harness)."""
+    async def sandbox_create_ndr(self, reason_code: str, language: str, customer_name: str,
+                                 priority: Priority = "write") -> dict[str, Any]:
+        """Sandbox only: create a fresh NDR (the eval harness, and the console's demo seeding at
+        background priority, so it never competes with a customer's booking)."""
         resp = await self._request(
             "POST", "/v1/sandbox/ndr", route="/v1/sandbox/ndr",
             json={"reason_code": reason_code, "language": language, "customer_name": customer_name},
-            priority="write",
+            priority=priority,
         )
         return resp.json()
 

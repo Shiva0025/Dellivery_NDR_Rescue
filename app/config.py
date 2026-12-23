@@ -57,6 +57,14 @@ class Settings(BaseSettings):
     keep_warm_minutes: int = 0
     slot_windows: str = "morning:09-12,afternoon:12-16,evening:16-19"
 
+    # Ops console logins, "email:password:role" (role agent or ops_head), comma separated. These are
+    # the published test logins (README); a real deployment sets its own.
+    console_users: str = "agent@ndr.demo:agent-demo-2026:agent,lead@ndr.demo:lead-demo-2026:ops_head"
+    # "Seed demo NDRs" (ops head): creates fresh sandbox NDRs on TMS_API_KEY and contacts them. Each one
+    # costs two requests from that key's 30 a minute, so it is capped and rate limited.
+    seed_max: int = 8
+    seed_cooldown_seconds: int = 120
+
     session_secret: str = "dev-only-change-me"
     pii_hash_salt: str = "dev-only-change-me"
 
