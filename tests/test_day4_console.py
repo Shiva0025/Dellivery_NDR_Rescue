@@ -448,6 +448,16 @@ async def test_seed_creates_and_contacts_fresh_ndrs_then_cools_down(env):
     assert (await post(env, "/seed", lead, {"count": 3})).status_code == 429  # cooldown
 
 
+async def test_seed_failures_say_why_without_the_key(env):
+    env.services.settings.tms_api_key = "not-a-valid-key"
+    lead = await login(env, LEAD)
+    assert (await post(env, "/seed", lead, {"count": 1})).status_code == 202
+    await asyncio.gather(*env.services.background)
+    status = (await env.http.get("/api/console/seed", headers=lead)).json()
+    assert (status["created"], status["errors"]) == (0, 1)
+    assert "401" in status["last_error"] and "not-a-valid-key" not in status["last_error"]
+
+
 async def test_seed_needs_a_tms_key(env):
     lead = await login(env, LEAD)
     assert (await post(env, "/seed", lead, {"count": 1})).status_code == 400

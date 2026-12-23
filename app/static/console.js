@@ -418,7 +418,8 @@ async function loadSeed() {
   if (!s) return;
   $("seed-btn").disabled = !s.enabled || s.running;
   $("seed-btn").title = s.enabled ? `Creates up to ${s.max} fresh sandbox NDRs and contacts them` : "No TMS_API_KEY on this deployment";
-  $("seed-status").textContent = s.running ? `seeding… ${s.created}/${s.count}` : (s.finished_at ? `last seed: ${s.created} created, ${s.contacted} contacted` : "");
+  $("seed-status").textContent = s.running ? `seeding… ${s.created}/${s.count}` : (s.finished_at ? `last seed: ${s.created} created, ${s.contacted} contacted` +
+    (s.errors ? `, ${s.errors} failed${s.last_error ? ` (${s.last_error})` : ""}` : "") : "");
   if (s.running) setTimeout(loadSeed, 3000);
 }
 

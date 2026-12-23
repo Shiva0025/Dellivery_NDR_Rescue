@@ -563,11 +563,23 @@ async def _seed(svc: Services, count: int) -> None:
                 state["contacted"] += stats.contacted
             except Exception as exc:  # keep going; the poller also picks up anything that was created
                 state["errors"] += 1
-                log.warning("demo seed %d/%d failed: %s", i + 1, count, type(exc).__name__)
+                state["last_error"] = _seed_error(exc)
+                log.warning("demo seed %d/%d failed: %s", i + 1, count, state["last_error"])
     finally:
         state["running"] = False
         state["finished_at"] = _iso(svc.clock())
         state["requested_total"] += count
+
+
+def _seed_error(exc: Exception) -> str:
+    """Why a seed failed, short enough for the console and free of secrets (never the key)."""
+    if isinstance(exc, TMSAuthError):
+        return "the TMS refused TMS_API_KEY (401): set a valid sandbox tenant key on this deployment"
+    if isinstance(exc, TMSRejected):
+        return f"the TMS refused it: {exc.status} {exc.code} {exc.message[:100]}".strip()
+    if isinstance(exc, TMSUnavailable):
+        return "the TMS did not answer (retries ran out); try again later"
+    return f"unexpected {type(exc).__name__}"
 
 
 @router.get("/seed")
@@ -594,7 +606,7 @@ async def seed(body: SeedRequest, request: Request, user: CurrentUser) -> dict:
         raise HTTPException(status_code=429, detail=f"seeded a moment ago; try again in {wait} s")
     count = min(body.count, s.seed_max)
     svc.seed.update(running=True, started=now, started_at=_iso(now), count=count, created=0, contacted=0, errors=0,
-                    requested_total=svc.seed.get("requested_total", 0))
+                    last_error=None, requested_total=svc.seed.get("requested_total", 0))
     task = asyncio.create_task(_seed(svc, count))
     svc.background.add(task)
     task.add_done_callback(svc.background.discard)
