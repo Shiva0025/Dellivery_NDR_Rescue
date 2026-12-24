@@ -185,7 +185,7 @@ T: dict[str, dict[str, str]] = {
         "ta": "{last_day} வரை மட்டுமே மீண்டும் டெலிவரி செய்ய முடியும்.",
     },
     "info.slot_passed": {
-        "en": "It's too late for a {slot} delivery today.",
+        "en": "It's too late to deliver this {slot}.",
         "hinglish": "Aaj {slot} ki delivery ke liye ab der ho chuki hai.",
         "hi": "आज {slot} की डिलीवरी के लिए अब देर हो चुकी है।",
         "ta": "இன்று {slot} டெலிவரிக்கு நேரம் கடந்துவிட்டது.",

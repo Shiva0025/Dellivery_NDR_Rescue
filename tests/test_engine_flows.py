@@ -131,7 +131,7 @@ async def test_slot_that_has_passed_today_moves_to_the_next_day(agent_env):
     agent_env.set_now(evening)
     awb, conv, _ = await start(agent_env)
     reply = await say(agent_env, conv, "today evening")
-    assert "too late for a evening delivery today" in reply or "too late" in reply
+    assert "too late to deliver this evening" in reply
     assert "tomorrow (Tue 22 Dec)" in reply
     await say(agent_env, conv, "yes")
     assert agent_env.fake.shipments[awb]["next_attempt"] == {"date": "2026-12-22", "slot": "evening"}

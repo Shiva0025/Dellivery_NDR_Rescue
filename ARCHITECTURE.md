@@ -217,8 +217,10 @@ Slots are always offered with a concrete window from `SLOT_WINDOWS` (default: mo
 | Asks for a discount or refund | Never promise. Offer a re-attempt or a return | none (yet) |
 | Asks where we deliver ("which areas?", "kahan deliver karte ho?") | The TMS checks one pincode at a time and has no list, so say that and offer to check any full address. Repeat the open question; the draft is untouched. Added after a live test, when "deliver" in the question was read as "deliver it again" | none |
 | Off-topic ("who won the match?") | Steer back to the delivery. After 2 off-topic messages, hand off | none |
+| Already received or already paid, a damaged or wrong item, or asks for a person | Hand to ops at once: the bot cannot check or fix these. Damage words count only next to the parcel, so "my phone was broken, send it tomorrow" still books | none |
 | Abusive | Close politely without arguing. Offer the ops contact | **none** |
 | `STOP` (and local equivalents) | Call opt-out, confirm once, never message again. **Not** treated as a refusal | `opt-out` |
+| A doubtful answer at "Is that correct?" ("not sure", "ok wait", "I'll confirm later", "time change kar do") | Not a yes, even with "ok" or "kar do" in it: ask again, or ask what to change. Only a clear yes books | none |
 | No reply | One reminder, then hand to ops. Silence never counts as consent | none |
 
 ### NLU strategy: rules first, Claude only as a masked fallback
@@ -229,6 +231,7 @@ What was built on Day 2:
   - words like "sun", "abhi" and "na", which are not days or answers
   - a 5-digit or 7-digit pin
   - a correction turn that is only a pincode
+  - (Day 5, from the tricky set) addresses without commas or on several lines, words before or after them ("deliver to …", "mera naya address hai …", "… pe bhej do", "pin code is …"), Devanagari digits in a pincode, "after 5" / "before 12" / "before lunch", common typos ("tmrow evng"), a thumbs-up or a lone "ya" as yes, romanised Tamil days and slots, and more opt-out forms ("pls stop", "bas karo", colloquial Tamil)
 - Claude is called only when the rules understand nothing. It is never called with address-like text.
 - The structured-output schema is a fixed set of enums: `intent`, `secondary_intent`, `day`, `slot` and `language`. Claude never extracts address parts.
 - The call uses effort `low`, a cached system prompt and server-side refusal fallbacks (`fallbacks: "default"`).
@@ -372,7 +375,7 @@ erDiagram
 | NLU order | Rules first, Claude only for turns the rules do not understand | Claude on every turn costs more and adds 1–3 s per reply. It also puts more customer text in third-party logs. Rules already get all 300 pilot samples right |
 | Refusals | Server-side fallbacks (`fallbacks: "default"`); a refusal or error means "unclear" | Without fallbacks, a refusal on a harmless message would make the bot ask again for no reason |
 | STOP scope | `OPT_OUT_SCOPE=phone` in production, `shipment` on the demo | Phone scope is what legal asks for. In the sandbox every NDR shares one phone, so phone scope would make one STOP silence every test |
-| Address city | Taken from the NDR, so only line1, landmark and pincode change | The sandbox pincode check returns no city. A customer who moves to another city's pincode keeps the old city text, so a human checks that case before dispatch |
+| Address city | The city the customer names; else the NDR's city when the new pincode is in the same postal district; else the city of a known pincode prefix; else the NDR's city | The sandbox pincode check returns no city. The prefix table covers 15 big cities, so a move to an unlisted district keeps the NDR's city text; the confirmation shows it, and the customer can say no |
 | Exact-once locks | One asyncio lock per conversation and per NDR, plus the DB unique key | A distributed lock needs Redis. One instance is enough for the pilot, and the unique key still covers several instances |
 | Hosting | Render free web service + Neon free Postgres, kept awake by the app pinging its own public `/livez` | A paid always-on plan (about $13/month) avoids cold starts and quotas, but there is no budget. The self-ping, and jobs that send no SQL when idle, keep both within their free limits. A self-ping cannot restart an instance Render has stopped, so an hourly GitHub check (and ideally an external monitor) backs it up |
 | Feed polling | Tail (page 1 and the last 2 pages) each minute, full sweep each 30 min | A full sweep every minute needs 41 requests, more than the 30-a-minute budget. A webhook alone drops events |

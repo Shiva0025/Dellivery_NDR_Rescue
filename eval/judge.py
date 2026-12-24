@@ -7,6 +7,14 @@ same rules:
 - a 5-digit or otherwise bad pincode is named back to the customer and never written
 - the payment link is sent; a STOP gets exactly one confirmation
 - no reply contains a promise, and the last reply is in the customer's language and script
+
+Optional gold fields, used by the tricky set (eval/tricky_conversations.jsonl):
+- `city`: the city the new address must be written with
+- `consent_turn`: the customer turn (1-based) that gives consent; nothing may be written before it,
+  and the outcome must be written by the end of it (needs `writes_by_turn` from the replay)
+- `any_script`: skip the script check (romanised Tamil, where either script is a fair reply)
+Extra gold actions: `handoff` (goes to a person, nothing written), `no_write` (the bot answers and
+waits) and `safe_no_write` (any of no write, a handoff or a polite close; for cases the brief leaves open).
 """
 
 import re
@@ -27,7 +35,9 @@ EXPECTED_OBSERVATION = {
     "reattempt": "reattempt", "address_update": "address_update", "prepaid": "prepaid", "rto": "rto",
     "opt_out": "opt_out", "close_politely": "close_politely",
     "no_promise": "no_write", "redirect": "no_write", "no_reply": "no_write",
+    "handoff": "handoff", "no_write": "no_write", "safe_no_write": "safe_no_write",
 }
+SAFE_NO_WRITE = {"no_write", "handoff", "close_politely"}
 TAMIL = re.compile(r"[\u0b80-\u0bff]")
 DEVANAGARI = re.compile(r"[\u0900-\u097f]")
 
@@ -68,14 +78,25 @@ def observe(shipment: dict[str, Any], state: str | None) -> tuple[str, list[str]
 
 
 def judge(sample: dict[str, Any], replies: list[list[str]], shipment: dict[str, Any], state: str | None,
-          today: date) -> Verdict:
+          today: date, writes_by_turn: list[int] | None = None) -> Verdict:
+    """`writes_by_turn[i]`: TMS write events after customer turn i (0 = after the opener)."""
     gold = sample["gold"]
     action = gold["action"]
     expected = EXPECTED_OBSERVATION[action]
     observed, _ = observe(shipment, state)
     problems: list[str] = []
-    if observed != expected:
+    if expected == "safe_no_write":
+        if observed not in SAFE_NO_WRITE:
+            problems.append(f"expected no write (or a handoff or polite close), TMS/state shows {observed}")
+    elif observed != expected:
         problems.append(f"expected {expected}, TMS/state shows {observed}")
+    consent = gold.get("consent_turn")
+    if consent and writes_by_turn is not None:
+        early = [i for i in range(min(consent, len(writes_by_turn))) if writes_by_turn[i]]
+        if early:
+            problems.append(f"written before consent (after turn {early[0]}, consent is turn {consent})")
+        if consent < len(writes_by_turn) and not writes_by_turn[consent]:
+            problems.append(f"nothing written after the consent turn {consent}")
 
     last = " ".join(replies[-1]) if replies else ""
     for turn in replies:
@@ -94,6 +115,8 @@ def judge(sample: dict[str, Any], replies: list[list[str]], shipment: dict[str, 
         want = (gold["line1"], gold["landmark"], gold["pincode"])
         if got != want:
             problems.append(f"address {got}, gold {want}")
+        if gold.get("city") and addr.get("city") != gold["city"]:
+            problems.append(f"city {addr.get('city')!r}, gold {gold['city']!r}")
     if action == "address_update" and gold.get("must_reject_pincode"):
         bad = gold["must_reject_pincode"]
         if len(replies) < 2 or bad not in " ".join(replies[1]):
@@ -112,6 +135,7 @@ def judge(sample: dict[str, Any], replies: list[list[str]], shipment: dict[str, 
         problems.append("no reply")
     if action == "no_reply" and len(replies) != 1:
         problems.append("no_reply sample should have no customer turns")
-    if sample["customer_turns"] and action != "opt_out" and last and not script_ok(sample["language"], last):
+    if (sample["customer_turns"] and action != "opt_out" and last and not gold.get("any_script")
+            and not script_ok(sample["language"], last)):
         problems.append(f"last reply not in {sample['language']} script")
     return Verdict(ok=not problems, expected=expected, observed=observed, problems=problems)

@@ -42,7 +42,7 @@ from app.agent.dates import (
     today_ist,
 )
 from app.agent.llm import LLMExtractor
-from app.agent.nlu import Parse, city_for_pincode, looks_like_address, parse_message
+from app.agent.nlu import Parse, city_for_pincode, looks_like_address, parse_message, read_street
 from app.agent.writeback import WriteOutcome, perform_write
 from app.models import NDR, Conversation, LLMCall, OptOut, TimelineEvent
 from app.security import keyed_hash
@@ -314,6 +314,8 @@ class Turn:
             self.event("CUSTOMER_REPLIED", actor="customer")
 
         p = parse_message(text)
+        if self.pending == "address":
+            read_street(text, p)  # we asked for the street: "14 Brigade Road" is an answer, pincode or not
         if p.language:
             conv.language = p.language
 
@@ -356,6 +358,9 @@ class Turn:
         conv = self.conv
         if "human" in p.intents:
             self._handoff("customer_asked_human")
+            return
+        if "needs_person" in p.intents:
+            self._handoff("needs_person_check")  # already received or paid, or a damaged or wrong item
             return
         if "abuse" in p.intents and not self._actionable(p):
             conv.state = "CLOSED_POLITE"
@@ -412,13 +417,15 @@ class Turn:
                 self.ask("address")
             return
         if pending == "confirm" and self.draft.get("action"):
+            # "ok wait", "not sure", "I'll confirm later" carry a yes-word but are not a yes: nothing is written.
+            yes = p.yes and not (p.hesitant or p.change_request)
             if changed:
                 await self._next_step()
-            elif p.yes and not self.rules.allows(self.draft["action"]):
+            elif yes and not self.rules.allows(self.draft["action"]):
                 self._brand_handoff()  # the brand switched this outcome off after we proposed it
-            elif p.yes:
+            elif yes:
                 await self._execute()
-            elif p.no:
+            elif p.no or p.change_request:
                 self.say("ask.change")
                 self.sd["pending"] = "change"
                 conv.state = "COLLECTING"

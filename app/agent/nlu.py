@@ -56,8 +56,11 @@ def detect_language(text: str) -> str | None:
 
 # --------------------------------------------------------------------------- lexicons
 
-_OPT_OUT_WHOLE = re.compile(r"^\s*(stop|unsubscribe|opt[\s-]?out|stop all|band karo|बंद करो|நிறுத்து)\s*[.!।]*\s*$",
-                            re.IGNORECASE)
+_OPT_OUT_WHOLE = re.compile(
+    r"^\s*((please|pls|plz|kindly)\s+)?"
+    r"(stop|unsubscribe|opt[\s-]?out|stop all|band karo|bas karo|बंद करो|बस करो|நிறுத்து|நிறுத்துங்க(ள்)?)"
+    r"(\s+(it|now|this|please|pls|plz))?\s*[.!।]*\s*$",
+    re.IGNORECASE)
 _OPT_OUT = _words(
     r"stop (messaging|messages|sending|texting|contacting|whatsapp)",
     r"(don'?t|do not|never) (message|text|contact|sms)",
@@ -65,8 +68,8 @@ _OPT_OUT = _words(
     r"(message|messages|msg|sms) (bhejna )?(band|mat bhejo)", r"bhejna band", r"message mat (bhejo|karo)",
     r"(मैसेज|संदेश|मेसेज) (भेजना )?(बंद|मत भेज)", r"भेजना बंद",
     r"(मैसेज|संदेश|मेसेज) (न|मत) (करें|करो|करना|कीजिए|भेजें|भेजो)",
-    r"(message|msg) (na|mat) (karo|karein|karna|kijiye|bhejo|bhejein)",
-    r"(செய்தி|மெசேஜ்)\S* அனுப்ப(ாதீர்கள்| வேண்டாம்)",
+    r"(message|msg|messages|sms) (na|mat) (karo|karein|karna|kijiye|bhejo|bhejein|bhejna|bhejiye|bhejiyega)",
+    r"(செய்தி|மெசேஜ்|மெஸேஜ்)\S* (அனுப்ப|பண்ண)(ாதீர்கள்|ாதீங்க|ாதே|ாதீர்| வேண்டாம்)",
 )
 _ABUSE = _words(
     "idiots?", "stupid", "useless", "nonsense", "shut up", "go to hell", "worst (company|service|courier)", "pathetic",
@@ -76,7 +79,9 @@ _ABUSE = _words(
 # Tamil words take suffixes (பயனற்றவர்கள்), so they match as prefixes.
 _ABUSE_TA = _words("பயனற்ற", "முட்டாள்", "மோசமான", prefix=True)
 _DISCOUNT = _words(
-    "discount", "refund", "cashback", "free delivery", r"\d+\s*%(\s*off)?", "compensation", "chhoot", "chhut",
+    "discount", "refund", "cashback", "free delivery", r"waive",
+    r"(shipping|delivery) (fee|charges?) (free|maaf|waive)",
+    r"\d+\s*%(\s*off)?", "compensation", "chhoot", "chhut",
     "paise wapas", "छूट", "रिफंड", "डिस्काउंट", "पैसे वापस", "தள்ளுபடி", "ரீஃபண்ட்",
 )
 _OFF_TOPIC = _words(
@@ -97,6 +102,32 @@ _HUMAN = _words(
     r"talk to (a |an )?(human|person|agent|someone|executive)", r"customer care", r"call me", r"real person",
     r"insaan se baat", r"baat karni", r"agent se baat", r"किसी से बात", r"कॉल करो", r"அழைக்கவும்",
 )
+# Facts the bot cannot check or fix: the parcel already arrived, the order is already paid, or the item is
+# damaged or wrong. A person looks at these; the bot books nothing. Damage words count only next to the parcel,
+# so "my phone was broken, send it tomorrow" still books a re-attempt. "It already came" with a day or slot in
+# the same message ("parcel aa gaya tha, main ghar pe nahi tha, kal shaam bhejo") is a booking, not a handoff.
+_RECEIVED = _words(
+    r"already (received|got|collected|delivered)(?!\s+(\d+\s+|\w+\s+)?(messages?|msgs?|sms|calls?|texts?|reminders?))",
+    r"(received|got) (it|the (parcel|order|package)) already",
+    r"(order|parcel|package) (already|was already) (came|arrived|delivered)",
+    r"(brother|sister|mother|father|mom|dad|wife|husband|neighbou?r|son|daughter|family) (took|received|collected) it",
+    r"(parcel|order|saman|samaan) (pehle hi |already )?(mil|aa) (gaya|gayi|chuka)",
+    r"pehle (hi|se) (mil|aa) (gaya|chuka)",
+    r"पहले (ही|से) (मिल|आ) (गया|चुका)", r"(ऑर्डर|पार्सल|सामान) (मिल|आ) (गया|चुका)",
+    r"ஏற்கனவே (வந்து|கிடைத்து|கிடைச்சு|வாங்கி)",
+)
+_NEEDS_PERSON = _words(
+    r"already (paid|made the payment|done the payment)", r"(paid|payment done) (already|online)",
+    r"i (have )?(already )?paid online",
+    r"(box|parcel|package|item|product|order) (was |is |came |arrived )?"
+    r"(damaged|broken|defective|tampered|torn|opened)",
+    r"(damaged|broken|defective|tampered) (box|parcel|package|item|product)", r"wrong (item|product|size|colou?r)",
+    r"(payment|paise|pay) (pehle hi |already )?(kar|de) (diya|chuka|di)", r"already pay kar",
+    r"(box|parcel|saman|samaan) (toota|tuta|tuti|tooti|phata|damage)",
+    r"(पेमेंट|भुगतान) (पहले ही )?(कर दिया|हो गया|कर चुका)", r"(डिब्बा|पार्सल|सामान) (टूटा|फटा)",
+    r"(பணம்|பேமெண்ட்)\S* (செலுத்திவிட்டேன்|கட்டிவிட்டேன்|கட்டிட்டேன்)",
+    r"(பார்சல்|பெட்டி)\S* (சேதம|உடைந்த|உடைஞ்ச)",
+)
 _GREETING = _words("hi", "hello", "hey", "namaste", "namaskar", "नमस्ते", "வணக்கம்")
 _THANKS = _words("thanks", "thank you", "thx", "dhanyavad", "shukriya", "धन्यवाद", "शुक्रिया", "நன்றி")
 
@@ -109,7 +140,8 @@ _RTO_STRONG = _words(
 )
 _RTO = _words(
     r"return (it|the order|the parcel|this)", r"send it back", r"take it back", "cancel", "cancell?ed", "rto",
-    r"wapas (le jao|bhej|kar)", "wapas", "cancel karo", "वापस", "रद्द", "कैंसल",
+    r"wapas (le jao|bhej|kar)", "wapas", "cancel karo", r"return kar(o|do| do| dijiye| dena| dein)", r"return karna",
+    "वापस", "रद्द", "कैंसल", r"रिटर्न कर",
     r"திருப்பி", "ரத்து",
 )
 _DID_NOT_ORDER = _words(r"never ordered", r"(didn'?t|did not) order", r"not my order", r"order (hi )?nahi?n? kiya",
@@ -161,10 +193,27 @@ _YES = _words(
     "yes", "yeah", "yep", "yup", "ok", "okay", "okk", "correct", "right", "sure", "confirm", "confirmed", "fine",
     r"go ahead", r"sounds good", "perfect", "done", "haan", "haa", "ha", "han", "ji", r"ji haan", "theek", "thik",
     "sahi", "bilkul", r"kar do", "हाँ", "हां", "जी", "ठीक", "सही", "बिल्कुल", "ஆம்", "ஆமாம்", "சரி", "ஓகே",
+    "ஆமா", "ஆமாங்க", "சரிங்க", "ஓக்கே", "aama", "aamaa", "👍", "👌", "✅",
 )
 _NO = _words(
     "no", "nope", "nah", "wrong", "incorrect", r"not (correct|right)", "nahi", "nahin", "nai", "galat",
     "नहीं", "गलत", "இல்லை", "தவறு",
+)
+# "ya" is a yes on its own, but "or" inside a Hinglish sentence ("kal ya parso?").
+_YES_WHOLE = re.compile(r"^\s*(ya|yaa|yah|yea|ys|yess+|yas|sari|seri)\s*[.!]*\s*$", re.IGNORECASE)
+# At "Is that correct?" these mean "not yet", even beside an "ok" or a "kar do" ("ok wait", "not sure",
+# "I'll confirm later", "band kar do"): the bot asks again instead of booking.
+_HESITATE = _words(
+    r"(?<!why )not(?! (a |an )?(problem|issue|bad))", r"don[’']?t", r"do not", "never", "wait", r"hold on", "later",
+    r"let me (check|think|see|confirm|ask)", r"check (first|and)", "maybe", "unsure", r"no idea",
+    "mat", "ruk", "ruko", "rukiye", "rukna", r"baad (me|mein|main)", r"soch ?(ke|kar|kr)", r"band (kar|karo|kardo)",
+    "रुको", "रुकिए", r"बाद में", "सोच", "मत", "बंद",
+)
+_HESITATE_TA = _words("காத்திரு", "அப்புறம்", "பிறகு", "யோசி", "தெரியல", "தெரியவில்லை", "வேண்டாம்", prefix=True)
+# ... and these ask for something else: the bot asks what to change.
+_CHANGE_REQUEST = _words(
+    "change", "badal", "badlo", "badalna", r"but not", r"(different|another|other) (day|time|slot|date)",
+    "reschedule", "बदल", "மாற்ற", prefix=True,
 )
 _NO_WHOLE = re.compile(r"^\s*(na|naa|ना|nahi re)\s*[.!।]*\s*$", re.IGNORECASE)
 _FILLER = re.compile(r"(sorry|it is|it's|its|hai|है|ji|जी|माफ़ कीजिए|माफ कीजिए|மன்னிக்கவும்|ok|okay|yes|haan)",
@@ -182,9 +231,11 @@ _DAY_PATTERNS: list[tuple[re.Pattern[str], int]] = [
     (_words(r"day after tomorrow", r"day after tmrw", r"overmorrow", r"day after"), 2),
     (_words(r"நாளை\s*மறுநாள்", prefix=True), 2),
     (_words("parso", "parson", "parsoon", "parsun", "parsu", "परसों", "परसो"), 2),
-    (_words("tomorrow", "tmrw", "tmr", "tomorow", "kal", "कल"), 1),
+    (_words(r"naa?lai\s*maru\s*naa?l"), 2),
+    (_words("tomorrow", "tmrw", "tmr", "tomorow", "tmrow", "tmro", "tmrrw", "tommorow", "tommorrow", "tomorrw", "2mrw",
+            "2moro", "2morow", "2morrow", "kal", "कल", "naalaiku", "naalaikku", "nalaiku", "naalai", "nalai"), 1),
     (_words("நாளை", prefix=True), 1),
-    (_words("today", "tonight", "aaj", "आज"), 0),
+    (_words("today", "tonight", "aaj", "आज", "inniku", "innaiku", "indru"), 0),
     (_words("இன்று", "இன்னைக்கு", prefix=True), 0),
 ]
 _WEEKDAYS: list[tuple[re.Pattern[str], int]] = [
@@ -207,20 +258,37 @@ _DAY_OF_MONTH = re.compile(
     re.IGNORECASE,
 )
 _SLOT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
-    (_words("morning", "subah", "subha", "suba", "सुबह"), "morning"),
+    (_words("morning", "mrng", "morng", "subah", "subha", "suba", "सुबह", "kaalai", "kaalaila", "kalaila",
+            r"before lunch", r"lunch (se|ke|say) pehle"), "morning"),
     (_words("காலை", prefix=True), "morning"),
-    (_words("afternoon", "noon", r"after lunch", "dopahar", "dopehar", "dupahar", "दोपहर"), "afternoon"),
+    (_words("afternoon", "noon", r"after lunch", r"(?<!before )lunch(?! (se|ke|say) pehle)( ?time)?",
+            "dopahar", "dopehar", "dupahar", "दोपहर",
+            "madhiyam", "mathiyam"), "afternoon"),
     (_words("மதிய", prefix=True), "afternoon"),
-    (_words("evening", "shaam", "sham", "शाम"), "evening"),
+    (_words("evening", "evng", "evening", "evning", "eveng", "shaam", "sham", "शाम", "saayangalam", "sayangalam",
+            "saayankaalam", "maalai", "maalaila"), "evening"),
     (_words("மாலை", prefix=True), "evening"),
     (_words("night", "tonight", "raat", "रात"), "night"),
     (_words("இரவு", prefix=True), "night"),
 ]
 _CLOCK = re.compile(r"(?<!\d)(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.|baje|बजे|மணி)", re.IGNORECASE)
+# "after 5", "before 12 pm", "by 11", "5 ke baad", "12 se pehle". "after" means from that hour; "before" and
+# "by" mean the slot that ends by then. "till 6 ... after that" (busy until 6) also means after 6.
+_REL_CLOCK = re.compile(
+    r"(?<![A-Za-z])(?P<rel>after|before|by|till|until|untill)\s+(?P<h>\d{1,2})(?::(?P<m>\d{2}))?"
+    r"(?:\s*(?P<mk>am|pm|a\.m\.|p\.m\.))?(?!\d)(?!\s*(?:days?|din|hours?|hrs?|ghante|mins?|minutes?|weeks?))"
+    r"|(?<!\d)(?P<h2>\d{1,2})(?::(?P<m2>\d{2}))?\s*(?P<mk2>am|pm|baje|बजे)?\s*(?P<rel2>ke baad|ke bad|se pehle|ke pehle|"
+    r"के बाद|से पहले)",
+    re.IGNORECASE,
+)
+_AFTER_THAT = _words(r"after (that|this)", "uske baad", "iske baad", "uske bad", r"उसके बाद")
 
 # --------------------------------------------------------------------------- address
 
-_PIN_KEYWORD = re.compile(r"(?:pincode|pin code|pin|पिनकोड|पिन|பின்கோடு|பின்)\s*[:\-]?\s*(\d{4,8})", re.IGNORECASE)
+_PIN_KEYWORD = re.compile(
+    r"(?:pincode|pin code|pin|postal code|zip|पिनकोड|पिन|பின்கோடு|பின்)\s*(?:is|hai|है)?\s*[:\-]?\s*(\d{4,8})",
+    re.IGNORECASE)
+_DIGITS = str.maketrans("०१२३४५६७८९௦௧௨௩௪௫௬௭௮௯", "01234567890123456789")
 _PIN_ANY = re.compile(r"(?<![\d])(\d{5,7})(?![\d])")
 _VALID_PIN = re.compile(r"[1-9]\d{5}")
 _PREAMBLES = [
@@ -234,6 +302,12 @@ _PREAMBLES = [
         r"^(it is|it's|its|new address is|correct address is|full address|new address|address|naya address|pata)"
         r"\s*[:\-]?\s*",
         r"^(is|was|hai|है)\s+(?=\S*\d)",
+        r"^(please |pls |plz |kindly )?(deliver|send|bring|ship|drop)( it| this| the (order|parcel|package))?( here)?"
+        r" (to|at)\s+",
+        r"^(my )?(new |correct |current |full )?address (is|will be|hai)\s*[:\-]?\s*",
+        r"^(mera|meri|hamara) (naya |sahi |new )?(address|pata) (hai|ye hai|yeh hai|is)\s*[:\-]?\s*",
+        r"^(naya|sahi|new|correct) (address|pata) (hai|ye hai|yeh hai)\s*[:\-]?\s*",
+        r"^(मेरा )?(नया |सही )?पता (है|यह है|ये है)\s*[:\-]?\s*",
     )
 ]
 _LANDMARK_PARTS = [
@@ -262,6 +336,8 @@ class Parse:
     city: str | None = None
     yes: bool = False
     no: bool = False
+    hesitant: bool = False  # "not sure", "wait", "later": never a yes at a confirmation
+    change_request: bool = False  # "time change kar do", "ok but not evening"
     did_not_order: bool = False
     source: str = "rules"
 
@@ -292,7 +368,14 @@ def _not_negated(text: str, m: re.Match[str]) -> bool:
     return not (_NEG_AFTER.search(after) or _NEG_BEFORE.search(before))
 
 
-def _find_day(text: str, p: Parse) -> None:
+_BARE_ORDINAL = re.compile(
+    r"(?<![\w])([12]?\d|3[01])(st|nd|rd|th)(?![A-Za-z])"
+    r"(?!\s+(times?|attempts?|calls?|floor|cross|main|stage|phase|block|messages?|reminders?)\b)",
+    re.IGNORECASE,
+)
+
+
+def _find_day(text: str, p: Parse, allow_bare_ordinal: bool = False) -> None:
     hits: list[tuple[int, str, int]] = []  # (position, kind, value)
     work = text
     for pattern, offset in _DAY_PATTERNS:
@@ -307,6 +390,9 @@ def _find_day(text: str, p: Parse) -> None:
     for m in _DAY_OF_MONTH.finditer(text):
         dom = m.group(1) or m.group(6)
         hits.append((m.start(), "dom", int(dom)))
+    if allow_bare_ordinal and not hits:
+        for m in _BARE_ORDINAL.finditer(text):
+            hits.append((m.start(), "dom", int(m.group(1))))
     if _TOO_FAR.search(text):
         p.too_far = True
     if hits:
@@ -338,12 +424,28 @@ def _clock_slot(hour: int, minute: int, marker: str) -> str:
     return "night"
 
 
+def _relative_slot(m: re.Match[str], text: str) -> str:
+    rel = (m.group("rel") or m.group("rel2") or "").lower()
+    hour, minute = int(m.group("h") or m.group("h2")), int(m.group("m") or m.group("m2") or 0)
+    marker = (m.group("mk") or m.group("mk2") or "")
+    before = rel in ("before", "by", "se pehle", "ke pehle", "से पहले") or (
+        rel in ("till", "until", "untill") and not _AFTER_THAT.search(text))
+    if before:  # the slot that ends by then: "before 12" is the morning
+        minute -= 1
+        if minute < 0:
+            hour, minute = hour - 1, 59
+    return _clock_slot(hour, minute, marker)
+
+
 def _find_slot(text: str, p: Parse) -> None:
     hits: list[tuple[int, str]] = []
     for pattern, slot in _SLOT_PATTERNS:
         for m in pattern.finditer(text):
             if _not_negated(text, m):
                 hits.append((m.start(), slot))
+    if not hits:
+        for m in _REL_CLOCK.finditer(text):
+            hits.append((m.start(), _relative_slot(m, text)))
     if not hits:
         for m in _CLOCK.finditer(text):
             hits.append((m.start(), _clock_slot(int(m.group(1)), int(m.group(2) or 0), m.group(3))))
@@ -356,7 +458,7 @@ def _find_pincode(text: str, p: Parse) -> None:
     candidates = [m.group(1)] if m else _PIN_ANY.findall(text)
     if not candidates:
         return
-    pin = candidates[-1]
+    pin = candidates[-1].translate(_DIGITS)  # "११००२४" is 110024
     if _VALID_PIN.fullmatch(pin):
         p.pincode = pin
     else:
@@ -424,13 +526,53 @@ def city_for_pincode(pincode: str | None) -> str | None:
     return _CITY_BY_PIN_PREFIX.get((pincode or "")[:3])
 
 
+# "..., Noida 201301 pe bhej do", "... पर भेज दो", "..., 560038 please": a request after the address.
+_ADDRESS_TAIL = re.compile(
+    r"\s+(pe|par|per|पर|पे)\s+(bhej|bhijwa|de\b|deliver|send|bhejo|भेज|दे|डिलीवर)\S*(\s+\S+){0,2}\s*[।.!]*\s*$"
+    r"|[\s,]+(please|pls|plz|thanks|thank you)\s*[.!]*\s*$",
+    re.IGNORECASE,
+)
+_INLINE_LANDMARK = re.compile(r"\s+(?:near|nr\.?)\s+|\s+(?=(?:opposite|opp\.?|behind|next to|beside)\s)", re.IGNORECASE)
+
+
+def _parse_flat_address(body: str, p: Parse) -> None:
+    """An address without commas: "14 Brigade Road Bengaluru 560038". Only taken when a pincode was given
+    and what is left has a number and a street or house word."""
+    words = body.split()
+    for n in (2, 1):
+        if len(words) > n and " ".join(words[-n:]).strip(" -–—:").casefold() in _CITY_BY_ALIAS:
+            p.city = _CITY_BY_ALIAS[" ".join(words[-n:]).strip(" -–—:").casefold()]
+            words = words[:-n]
+            break
+    rest = " ".join(words).strip(" .।-")
+    if not (re.search(r"\d", rest) and _HOUSE_MARKER.search(rest)):
+        return
+    head, *mark = _INLINE_LANDMARK.split(rest, maxsplit=1)
+    p.line1 = head.strip(" .")
+    if mark and mark[0].strip():
+        p.landmark = mark[0].strip(" .")
+
+
+def read_street(text: str, p: Parse) -> None:
+    """The bot asked for the house number and street: "14 Brigade Road" counts as the street on its own."""
+    if p.line1:
+        return
+    body = _ADDRESS_TAIL.sub("", _PIN_ANY.sub(" ", _PIN_KEYWORD.sub(" ", _strip_preamble(text.strip()))).rstrip())
+    if "," not in body and "\n" not in body:
+        _parse_flat_address(body, p)
+
+
 def _parse_address(text: str, p: Parse) -> None:
     """Split 'Flat 302, Shanti Apartments, Sector 21, near SBI ATM, pincode 560038' into its parts."""
-    if "," not in text:
-        return
+    text = re.sub(r"\s*\n+\s*", ", ", text.strip())  # an address on several lines
     body = _strip_preamble(text)
     body = _PIN_KEYWORD.sub(" ", body)
     body = _PIN_ANY.sub(" ", body)
+    body = _ADDRESS_TAIL.sub("", body.rstrip())
+    if "," not in body:
+        if p.pincode or p.bad_pincode:
+            _parse_flat_address(body, p)
+        return
     parts = [x.strip(" .।") for x in body.split(",")]
     line_parts: list[str] = []
     city_parts = 0
@@ -469,15 +611,16 @@ def parse_message(text: str) -> Parse:
         return p
     if _HELP.match(t) or _HUMAN.search(t):
         p.intents.add("human")
-
     _find_pincode(t, p)
     if p.pincode or p.bad_pincode or _ADDRESS_WORDS.search(t) or _HOUSE_MARKER.search(t):
         _parse_address(t, p)
         if p.has_address or (_ADDRESS_WORDS.search(t) and _ADDRESS_PROBLEM.search(t)):
             p.intents.add("address")
 
-    _find_day(t, p)
+    _find_day(t, p, allow_bare_ordinal=not (p.has_address or p.pincode or p.bad_pincode or _HOUSE_MARKER.search(t)))
     _find_slot(t, p)
+    if _NEEDS_PERSON.search(t) or (_RECEIVED.search(t) and not p.has_schedule):
+        p.intents.add("needs_person")
     wants = bool(_WANT.search(t))
 
     if _PREPAID.search(t):
@@ -511,7 +654,9 @@ def parse_message(text: str) -> Parse:
 
     # Yes/no: a negative word inside a sentence with real content ("cash nahi tha, online pay?") is not a "no".
     p.no = bool(_NO.search(t) or _NO_WHOLE.match(t))
-    p.yes = bool(_YES.search(t)) and not p.no
+    p.yes = bool(_YES.search(t) or _YES_WHOLE.match(t)) and not p.no
+    p.hesitant = bool(_HESITATE.search(t) or _HESITATE_TA.search(t))
+    p.change_request = bool(_CHANGE_REQUEST.search(t))
     if p.no and _YES.search(t) and re.search(r"(sahi|सही|correct|theek|ठीक)\s*(nahi?n?|नहीं|not)", t, re.IGNORECASE):
         p.yes = False
     return p
