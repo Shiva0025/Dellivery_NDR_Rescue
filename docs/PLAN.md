@@ -51,7 +51,7 @@
 - [x] Rules fast path: STOP, yes/no in 4 languages, script and language detection, pincode regex, abuse lexicon.
 - [x] Relative-date resolver in IST: today/tomorrow/day after in en, hi, hinglish and ta. Sunday is skipped and the window is 3 days.
 - [x] LLM extractor (Claude, structured output) on **masked** text, plus logging of `llm_calls` cost.
-- [x] Reply templates in 4 languages, in native script, plus the banned-phrase filter. Brand name in every opener. Per-brand tone settings are G2, Day 4.
+- [x] Reply templates in 4 languages, in native script, plus the banned-phrase filter. Brand name in every opener. Per-brand tone settings are G2 (done on Day 5).
   - Openers for each reason code. NOT_REACHABLE asks "do you still want it?" (PDF p5).
   - Slot offers name a concrete window (`SLOT_WINDOWS`, e.g. "evening 4–7 PM").
 - [x] Wide intent set (ARCHITECTURE §4). Tests cover:
@@ -90,27 +90,28 @@
   - handoffs
   - opt-outs
 - [x] WhatsApp-style customer chat page (`/chat/{token}`) and a demo "seed NDRs" button (up to 8 per click, cooldown: each costs 2 requests from the key's 30 a minute).
-- [ ] Brand settings page (G2): tone, allowed actions, languages. _(Moved to Day 5: it has to change what the engine does, and the 300-sample replay must stay identical with the defaults.)_
+- [x] Brand settings page (G2): tone, allowed actions, languages. _(Moved to Day 5 and built on 23 Dec, committed 24 Dec: it changes what the engine does, and every reply of the 300 + 60 replays stays identical with the defaults.)_
 
 ### Day 5: Sat 26 Dec. Hardening and docs
-- [ ] Tests:
+- [x] Tests (built on Days 1–5, 365 in all):
   - TMS client fault tests
   - date resolver table tests
   - the state machine
   - PII masking (assert no phone or pincode in a prompt or log)
   - the banned-phrase filter
   - idempotency (the same confirm twice, or a lost acknowledgement, gives one booking)
-- [ ] CI with GitHub Actions running the tests and gitleaks.
-- [ ] Final README (setup, test logins, feature status, AI usage log) and ARCHITECTURE.
-- [ ] Bonus polish: the pincode coverage message, native-script replies, and (stretch) a voice call after no reply.
-- [ ] **Live demo script.** The bonus only counts when "demonstrated live" (PDF p4), so the script covers:
-  - (a) an address chat where an **unserviceable** pincode is rejected and a valid one accepted
+- [x] CI with GitHub Actions running the tests and gitleaks (since Day 1).
+- [x] Final README (setup, test logins, feature status, AI usage log) and ARCHITECTURE.
+- [x] Bonus polish: the pincode coverage message (plus an honest answer to "where do you deliver?" and the right city for a new address), native-script replies. The voice call (stretch) is not built.
+- [x] **Live demo script** ([`docs/DEMO.md`](DEMO.md)). The bonus only counts when "demonstrated live" (PDF p4), so the script covers:
+  - (a) an address chat where an **unserviceable** pincode is rejected (560100, 400001 or 600001 on the sandbox), the customer asks "where do you deliver?" and gets an honest answer, then a valid one in another city (560038 or 110033) is accepted and confirmed with that city
   - (b) a Tamil-script and a Hindi-script conversation ending in a booked re-attempt
   - (c) STOP, then no further messages
   - (d) a no-reply case where the reminder, then the handoff, appear in the console
   - (e) takeover and release
   - (f) the voice call, if built
-- [ ] Prepare the walkthrough (below).
+- [x] Prepare the walkthrough (below; written up in [`docs/WALKTHROUGH.md`](WALKTHROUGH.md)).
+- [x] Local load test ([`docs/LOADTEST.md`](LOADTEST.md)): Postgres in Docker and the fake TMS with the sandbox's faults; no Neon, Render or sandbox. It found a crash when conversations start at once with a new TMS key (fixed).
 
 ### Sun 27 Dec: buffer and submit (before 11:59 PM IST)
 - [ ] Incognito run of the live link: console login, a chat that ends in a re-attempt, eval endpoints by curl.

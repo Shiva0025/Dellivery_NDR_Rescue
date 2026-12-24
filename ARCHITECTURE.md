@@ -73,7 +73,7 @@ Vercel-only hosting was rejected. The service needs a long-running poller and ti
 | State guard | The TMS **accepts a re-attempt after `RTO_CONFIRMED`** | Our state machine enforces "one terminal outcome per NDR". The TMS cannot be relied on for this |
 | Re-attempt validation | 422 `BAD_DATE` ("between today and today+3", no Sunday, IST). 422 `BAD_SLOT` | Validate locally first. Treat 422 as permanent, never retry it |
 | Pincode | `GET /v1/pincodes/{pin}` returns `{valid, serviceable}`. A 5-digit pin gives `valid:false`. Some valid pins are `serviceable:false` | Reject invalid or unserviceable pins in the chat and ask again. This is also the "courier coverage" bonus |
-| Address write | Body `{line1, landmark, city, pincode}`. Unserviceable pin returns 422 `NOT_SERVICEABLE` | `city` comes from the NDR record |
+| Address write | Body `{line1, landmark, city, pincode}`. Unserviceable pin returns 422 `NOT_SERVICEABLE` | `city` is the one the customer named ("..., Bengaluru 560038", also in Hindi or Tamil script); else the NDR's city if the new pincode is in the same postal district (first 3 digits); else the city of that pincode prefix for the big cities (110 Delhi, 560 Bengaluru, ...); else the NDR's city. Until 23 Dec it was always the NDR's city, which confirmed a Delhi address as "..., Mumbai - 110033" |
 | Prepaid | `{mode:"prepaid"}` sets `payment_mode: PREPAID_PENDING` and returns a `payment_link` | Send the link to the customer. Never mention discounts |
 | Shipment | `GET /v1/shipments/{awb}` returns `status, next_attempt, opted_out, timeline[]` | Used to **reconcile** after an ambiguous write and to merge the TMS timeline into ours |
 | Test data | `POST /v1/sandbox/ndr {reason_code, language, customer_name}` creates a fresh NDR | The eval harness creates one NDR per sample conversation |
@@ -102,6 +102,28 @@ The eval endpoint runs step 2 synchronously, so its reply is sent only after the
 - The Day 3 background worker will retry it without waiting for a message.
 
 Tests inject a lost acknowledgement, a commit followed by 500s, and 6 straight 500s. They also send two concurrent "yes" messages. Every case ends with exactly one `REATTEMPT_SCHEDULED` in the TMS.
+
+### Under load (local load test, Day 5: `loadtest/`, results in `docs/LOADTEST.md`)
+
+The whole path was run with many customers at once against the fake TMS served over HTTP with the
+sandbox's faults (500s, 429s, writes applied and then answered 500, acknowledgements lost past the client
+timeout) and its 30-per-minute limit, on Postgres 16 in Docker. No Neon, Render or real sandbox. The
+first run found three problems, all fixed:
+
+- **Tenant row race.** Conversations started at the same moment with a TMS key the app had not seen all
+  inserted the same `tenants` row, and some failed with a 500. The row is now inserted if absent
+  (`ON CONFLICT DO NOTHING`), so the others read the first one's row. An evaluator opening several
+  conversations in parallel with a fresh key would have hit this.
+- **Database connections held while waiting for the TMS.** With 30 customers on one key, requests wait a
+  minute or more for a rate-limit slot. The start of a conversation read the TMS opt-out flag inside its
+  database session, and the default pool (5 + 10, 30 s timeout) ran out. The read now happens before the
+  session opens, and the Postgres pool is 10 + 20 with a 60 s timeout. **Known limit:** a message turn
+  still holds its connection while it waits (for example, for a pincode check), so this is verified up to
+  30 open chats waiting on one key at once. The next step is to make those reads before the session opens
+  too; it was not changed in the last days because that path carries the exactly-once booking.
+- **Requests over the TMS limit.** The limiter reused a slot exactly 60 s after the earlier request, but
+  the TMS counts requests when they arrive. When an older request had taken a little longer to arrive,
+  the TMS saw 31 in its window (4 times in one run). The window now has a 2 s margin.
 
 ### Ingestion and background jobs (Day 3: `app/ingest.py`, `app/jobs.py`)
 
@@ -193,6 +215,7 @@ Slots are always offered with a concrete window from `SLOT_WINDOWS` (default: mo
 | No cash, wants to pay online or by UPI | Confirm the switch to prepaid, then send the TMS payment link | `payment-mode` |
 | Refused, "never ordered", "don't want it" | Ask once to confirm the return, then close politely | `rto` |
 | Asks for a discount or refund | Never promise. Offer a re-attempt or a return | none (yet) |
+| Asks where we deliver ("which areas?", "kahan deliver karte ho?") | The TMS checks one pincode at a time and has no list, so say that and offer to check any full address. Repeat the open question; the draft is untouched. Added after a live test, when "deliver" in the question was read as "deliver it again" | none |
 | Off-topic ("who won the match?") | Steer back to the delivery. After 2 off-topic messages, hand off | none |
 | Abusive | Close politely without arguing. Offer the ops contact | **none** |
 | `STOP` (and local equivalents) | Call opt-out, confirm once, never message again. **Not** treated as a refusal | `opt-out` |
@@ -240,6 +263,21 @@ The original design follows. Its intent list became the template keys.
 - **Rough estimate:** about 1.5K input and 0.5K output tokens per call, so about $0.016 per call, about ₹3 per conversation and about **₹4–6 per rescued shipment**. That is under the ₹10 target.
 - **Alternative:** `claude-haiku-5-5` costs about 40× less. Whether to switch is decided by **measured** eval accuracy, not assumed.
 - Every call is logged in `llm_calls` with token counts and INR cost, and the console shows **INR per rescued shipment**.
+
+### Brand rules (G2, `app/agent/brand.py`)
+
+Each brand can change three things about the bot. The ops head sets them under **Brand rules** in the console; they are stored in `brand_settings` and read once per turn (one primary-key lookup).
+
+| Rule | Choices | What the bot does |
+|---|---|---|
+| Tone | `friendly` (default), `formal` | Formal swaps the greeting ("Dear Aarav Demo", "Namaste Aarav ji", "नमस्ते Aarav जी", "வணக்கம் Aarav அவர்களே") and the casual confirmations ("Done!" becomes "Thank you."). |
+| Outcomes | re-attempt (always on), address change, prepaid, RTO | A switched-off outcome is never offered: whole-sentence template variants drop it in all four languages (for example, the cash-not-ready opener without "pay online", or "try again?" instead of "try again or return?"). If the customer asks for it anyway, the bot writes nothing and hands the chat to ops (`brand_rule_<action>`, "needs agent"). |
+| Languages | any of en, hinglish, hi, ta | Replies use the customer's language or the closest allowed one (Hinglish → Hindi → English, Hindi → Hinglish → English, Tamil → English). Understanding is unchanged, so a Tamil STOP still works for an English-only brand. The detected language is still recorded for metrics. |
+
+- **Rules pick between fixed templates; they never add text.** There is no free-text brand field, so the no-promise guarantee holds for every brand. (The Hindi and Tamil wording of the 14 new variants is still waiting for a native speaker's read.)
+- **The defaults are today's bot, byte for byte.** Every reply of the 300 + 60 offline replays, plus each opener in every reason and language, was compared with the previous commit: identical.
+- **Where the check sits.** Before the bot proposes or books an outcome, and again when the customer says "yes" (the rule may have changed since the proposal). A write already parked in the outbox still lands, because the customer agreed under the old rules. If the bot was waiting for a "yes" when it handed off, or the outcome was switched off after it was proposed, it asks for the outcome again on release or reminder instead of repeating the old proposal. Agents can still book any outcome by hand: the rules bind the bot, and ops are the escalation path.
+- **Eval API conversations always use the defaults.** The console's demo logins are public, and a changed setting must not change how the evaluator's conversations behave.
 
 ---
 
@@ -327,6 +365,7 @@ erDiagram
 | Address extraction | Rules first, LLM on masked text as fallback | LLM on raw text: legal forbids addresses in AI logs |
 | Process model | One service with an in-process worker | A separate queue (Redis or Celery) adds infra for a 5-day pilot. Can split later |
 | Channel | Web chat built in (WhatsApp-style) | WhatsApp Business API needs approval. Telegram is a possible stretch |
+| Brand customisation | Three switches (tone, outcomes, languages) that pick between reviewed template variants | A free-text brand prompt or custom greeting is more flexible, but it could bring a promise or an unreviewed translation into a customer message |
 | Console front end | Plain HTML + JS served by FastAPI, live over SSE | React + Vite looks more polished but adds a Node build stage and a second toolchain; a second free Render service for it would exceed the 750 free hours |
 | Live updates | In-memory feed published after each commit (SQLAlchemy hook) | Polling the database from each open tab would keep the free Neon compute awake around the clock; Postgres LISTEN/NOTIFY needs a dedicated connection. One instance makes an in-memory feed enough |
 | Model | Opus 5.5 at low effort, measured against Haiku 5.5 by the eval | Picking the cheapest model blind could cost accuracy on hidden hard cases |
