@@ -23,3 +23,7 @@ web/dist/
 
 # eval outputs may contain conversation text (the reports worth keeping are copied to docs/eval/)
 eval/results/
+
+# load test output (loadtest/run.py); the summary lives in docs/LOADTEST.md
+loadtest/logs/
+loadtest/results*.json
