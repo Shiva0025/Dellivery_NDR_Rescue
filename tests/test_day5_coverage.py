@@ -134,6 +134,26 @@ async def test_a_same_district_ndr_city_is_kept_even_if_the_table_says_otherwise
     assert "Thane - 400607" in confirm and written_city == "Thane"
 
 
+
+# Found live on 24 Dec: taking the city out of the street line left "14 Brigade Road" as the only part, and
+# a street needs two parts, so the commonest short form was no longer read as an address at all.
+@pytest.mark.parametrize("text,city,line1", [
+    ("14 Brigade Road, Bengaluru 560038", "Bengaluru", "14 Brigade Road"),
+    ("14, Brigade Road, Bangalore 560038", "Bengaluru", "14, Brigade Road"),
+    ("12 MG Road, near the park, Bengaluru 560100", "Bengaluru", "12 MG Road"),
+    ("22 Anna Salai, சென்னை 600002", "Chennai", "22 Anna Salai"),
+    ("Bengaluru, 560038", "Bengaluru", None),  # a city and a pincode is not a street
+    ("Sorry, 411021 hai", None, None),  # a pincode correction is not a new street line
+])
+def test_a_street_and_a_named_city_is_a_whole_address(text, city, line1):
+    p = parse_message(text)
+    assert (p.city, p.line1) == (city, line1)
+
+
+async def test_the_short_street_and_city_form_books_the_new_address(env):
+    confirm, written_city = await change_address(env, "14 Brigade Road, Bengaluru 560038")
+    assert "14 Brigade Road" in confirm and "Bengaluru - 560038" in confirm and written_city == "Bengaluru"
+
 # ------------------------------------------------------------------ found by the local load test
 
 

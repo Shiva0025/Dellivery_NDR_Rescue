@@ -433,6 +433,7 @@ def _parse_address(text: str, p: Parse) -> None:
     body = _PIN_ANY.sub(" ", body)
     parts = [x.strip(" .।") for x in body.split(",")]
     line_parts: list[str] = []
+    city_parts = 0
     for part in parts:
         if not part or _FILLER.fullmatch(part):
             continue
@@ -447,11 +448,13 @@ def _parse_address(text: str, p: Parse) -> None:
             p.landmark = landmark
         elif city:
             p.city = city  # kept out of line1: the city is its own field in the TMS write
+            city_parts += 1
         else:
             line_parts.append(part)
-    # A street address has a house/flat/plot number and at least two parts. This keeps a correction
-    # such as "Sorry, 411021 hai" from being read as a new address line.
-    if len(line_parts) >= 2 and any(re.search(r"\d", x) for x in line_parts):
+    # A street address has a house/flat/plot number and at least two parts (a named city counts as one,
+    # so "14 Brigade Road, Bengaluru 560038" is an address). This keeps a correction such as
+    # "Sorry, 411021 hai" from being read as a new address line.
+    if len(line_parts) + city_parts >= 2 and any(re.search(r"\d", x) for x in line_parts):
         p.line1 = ", ".join(line_parts)
 
 
