@@ -127,6 +127,20 @@ _WANT = _words(
     r"phir se", "चाहिए", r"भेज (दो|दीजिए|देना)", r"आ जाइए", r"आ जाओ", "दोबारा", "வேண்டும்", "வாருங்கள்",
     "மீண்டும்", r"(?<!திருப்பி )அனுப்புங்கள்",
 )
+# "Where do you deliver?" asks about coverage. It is not a request for a re-attempt, even though it says
+# "deliver". The TMS can only check one pincode at a time, so the bot answers that it checks any address.
+_COVERAGE_Q = _words(
+    r"where (all )?(do|does|can|will|would) (you|u|ya|it|dellivery|the courier) (deliver|ship|serve|go)",
+    r"which (areas?|pin ?codes?|cities|city|places?|locations?|regions?|states?)",
+    r"what (areas?|pin ?codes?|cities|places|locations)",
+    r"(do|does|can) (you|u|ya) (deliver|ship) (to|in|at|outside)",
+    r"(serviceable|deliverable|delivery) (areas?|pin ?codes?|locations?|zones?|list)",
+    r"kaha?a?n?( kaha?a?n?)? (tak |pe |par )?(deliver|delivery|deliveri)", r"(deliver|delivery) kaha?a?n?",
+    r"kis (area|jagah|pincode|shehar|city)",
+    r"कहा[ँं] (तक |पर )?(डिलीवर|डिलीवरी)", r"(डिलीवर|डिलीवरी) कहा[ँं]", r"किन (इलाक|जगह)",
+    r"எங்கெல்லாம்", r"எந்த (பகுதி|இட|ஊர்|பின்கோடு)", r"எங்கு (டெலிவரி|அனுப்ப)",
+    prefix=True,
+)
 _ADDRESS_WORDS = _words(
     "address", r"house (no|number)", r"flat (no|number)", r"ghar ka (number|pata)", "landmark", "location",
     r"पता (गलत|बदल|सही नहीं)", "पता", "முகவரி", "pincode", "pin code", "पिनकोड", "பின்கோடு",
@@ -245,6 +259,7 @@ class Parse:
     bad_pincode: str | None = None
     line1: str | None = None
     landmark: str | None = None
+    city: str | None = None
     yes: bool = False
     no: bool = False
     did_not_order: bool = False
@@ -376,6 +391,39 @@ def _strip_preamble(text: str) -> str:
     return text
 
 
+# A city named as its own part of an address ("..., Bengaluru 560038" or "..., சென்னை 600001"). The TMS
+# address write needs a city, and the NDR's own city is wrong when the customer moves the parcel elsewhere.
+_CITY_ALIASES: dict[str, tuple[str, ...]] = {
+    "Delhi": ("new delhi", "delhi", "नई दिल्ली", "दिल्ली", "புது டெல்லி", "டெல்லி"),
+    "Mumbai": ("mumbai", "bombay", "मुंबई", "மும்பை"),
+    "Bengaluru": ("bengaluru", "bangalore", "बेंगलुरु", "बेंगलूरु", "बंगलौर", "बैंगलोर", "பெங்களூரு", "பெங்களூர்"),
+    "Chennai": ("chennai", "madras", "चेन्नई", "சென்னை"),
+    "Hyderabad": ("hyderabad", "हैदराबाद", "ஹைதராபாத்"),
+    "Kolkata": ("kolkata", "calcutta", "कोलकाता", "கொல்கத்தா"),
+    "Pune": ("pune", "poona", "पुणे", "புனே"),
+    "Ahmedabad": ("ahmedabad", "अहमदाबाद"),
+    "Jaipur": ("jaipur", "जयपुर"),
+    "Lucknow": ("lucknow", "लखनऊ"),
+    "Gurugram": ("gurugram", "gurgaon", "गुरुग्राम", "गुड़गांव"),
+    "Noida": ("noida", "नोएडा"),
+    "Chandigarh": ("chandigarh", "चंडीगढ़"),
+    "Coimbatore": ("coimbatore", "கோயம்புத்தூர்", "கோவை"),
+    "Madurai": ("madurai", "மதுரை"),
+    "Kochi": ("kochi", "cochin"),
+}
+_CITY_BY_ALIAS = {alias.casefold(): city for city, aliases in _CITY_ALIASES.items() for alias in aliases}
+# The first three digits of a pincode are its postal district; these are unambiguous for the big cities.
+_CITY_BY_PIN_PREFIX = {
+    "110": "Delhi", "400": "Mumbai", "560": "Bengaluru", "600": "Chennai", "500": "Hyderabad", "700": "Kolkata",
+    "411": "Pune", "380": "Ahmedabad", "302": "Jaipur", "226": "Lucknow", "122": "Gurugram", "160": "Chandigarh",
+    "641": "Coimbatore", "625": "Madurai", "682": "Kochi",
+}
+
+
+def city_for_pincode(pincode: str | None) -> str | None:
+    return _CITY_BY_PIN_PREFIX.get((pincode or "")[:3])
+
+
 def _parse_address(text: str, p: Parse) -> None:
     """Split 'Flat 302, Shanti Apartments, Sector 21, near SBI ATM, pincode 560038' into its parts."""
     if "," not in text:
@@ -394,8 +442,11 @@ def _parse_address(text: str, p: Parse) -> None:
             if lm:
                 landmark = lm.group(1).strip()
                 break
+        city = _CITY_BY_ALIAS.get(part.strip(" -–—:").casefold())
         if landmark:
             p.landmark = landmark
+        elif city:
+            p.city = city  # kept out of line1: the city is its own field in the TMS write
         else:
             line_parts.append(part)
     # A street address has a house/flat/plot number and at least two parts. This keeps a correction
@@ -433,6 +484,9 @@ def parse_message(text: str) -> Parse:
         p.did_not_order = bool(_DID_NOT_ORDER.search(t))
     elif _RTO.search(t) and not p.has_schedule:
         p.intents.add("rto")
+    if _COVERAGE_Q.search(t) and not (p.has_schedule or p.has_address or p.intents & {"prepaid", "rto"}):
+        p.intents.add("coverage_question")
+        wants = False  # "where do you deliver?" is a question, not "deliver it again"
     if _OFF_TOPIC.search(t) and not (wants or p.has_address or p.intents & {"prepaid", "rto"}):
         # "What is the cricket score today?" mentions a day but is not a booking.
         p.intents.add("off_topic")

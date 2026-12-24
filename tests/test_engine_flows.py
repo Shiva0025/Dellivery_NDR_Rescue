@@ -246,9 +246,10 @@ async def test_abuse_with_a_real_request_is_still_served(agent_env):
 
 
 async def test_closed_conversation_reopens_when_the_customer_asks_for_delivery(agent_env):
-    _, conv, _ = await start(agent_env)
+    awb, conv, _ = await start(agent_env)
     assert "HELP" in await say(agent_env, conv, "you idiots")
     assert await say(agent_env, conv, "idiots") == ""  # no argument
+    assert agent_env.fake.writes(awb) == []  # a polite close writes nothing to the TMS
     assert "Kya yeh sahi hai?" in await say(agent_env, conv, "sorry, kal shaam bhej do")
 
 

@@ -20,70 +20,70 @@ LANGS = ("en", "hinglish", "hi", "ta")
 T: dict[str, dict[str, str]] = {
     # ------------------------------------------------------------------ openers (one per reason code)
     "opener.CUSTOMER_NOT_REACHABLE": {
-        "en": "Hi {name}, this is {brand} delivery support. Our courier tried to deliver your order ({item}) but "
+        "en": "{greeting}, this is {brand} delivery support. Our courier tried to deliver your order ({item}) but "
               "couldn't reach you. Do you still want it? If yes, tell us a day and time that suits you.",
-        "hinglish": "Namaste {name}, yeh {brand} delivery support hai. Courier ne aapka order ({item}) deliver karne "
+        "hinglish": "{greeting}, yeh {brand} delivery support hai. Courier ne aapka order ({item}) deliver karne "
                     "ki koshish ki, par aapse baat nahi ho payi. Kya aapko abhi bhi yeh order chahiye? Haan, to apni "
                     "suvidha ka din aur time bataiye.",
-        "hi": "नमस्ते {name}, यह {brand} डिलीवरी सपोर्ट है। कूरियर ने आपका ऑर्डर ({item}) डिलीवर करने की कोशिश की, "
+        "hi": "{greeting}, यह {brand} डिलीवरी सपोर्ट है। कूरियर ने आपका ऑर्डर ({item}) डिलीवर करने की कोशिश की, "
               "लेकिन आपसे संपर्क नहीं हो पाया। क्या आपको अभी भी यह ऑर्डर चाहिए? हाँ, तो अपनी सुविधा का दिन और समय बताइए।",
-        "ta": "வணக்கம் {name}, இது {brand} டெலிவரி உதவி மையம். உங்கள் ஆர்டரை ({item}) டெலிவரி செய்ய கூரியர் "
+        "ta": "{greeting}, இது {brand} டெலிவரி உதவி மையம். உங்கள் ஆர்டரை ({item}) டெலிவரி செய்ய கூரியர் "
               "முயன்றார், ஆனால் உங்களைத் தொடர்பு கொள்ள முடியவில்லை. இந்த ஆர்டர் இன்னும் உங்களுக்கு வேண்டுமா? "
               "வேண்டுமென்றால், உங்களுக்கு வசதியான நாள் மற்றும் நேரத்தைச் சொல்லுங்கள்.",
     },
     "opener.ADDRESS_ISSUE": {
-        "en": "Hi {name}, this is {brand} delivery support. Our courier couldn't find your address for your order "
+        "en": "{greeting}, this is {brand} delivery support. Our courier couldn't find your address for your order "
               "({item}). Please share the full address with house/flat number, landmark and 6-digit pincode.",
-        "hinglish": "Namaste {name}, yeh {brand} delivery support hai. Courier ko aapke order ({item}) ka address nahi "
+        "hinglish": "{greeting}, yeh {brand} delivery support hai. Courier ko aapke order ({item}) ka address nahi "
                     "mila. Please poora address bhejiye: ghar/flat number, landmark aur 6 digit ka pincode.",
-        "hi": "नमस्ते {name}, यह {brand} डिलीवरी सपोर्ट है। कूरियर को आपके ऑर्डर ({item}) का पता नहीं मिल पाया। "
+        "hi": "{greeting}, यह {brand} डिलीवरी सपोर्ट है। कूरियर को आपके ऑर्डर ({item}) का पता नहीं मिल पाया। "
               "कृपया पूरा पता भेजिए: मकान/फ़्लैट नंबर, लैंडमार्क और 6 अंकों का पिनकोड।",
-        "ta": "வணக்கம் {name}, இது {brand} டெலிவரி உதவி மையம். உங்கள் ஆர்டருக்கான ({item}) முகவரியை கூரியரால் "
+        "ta": "{greeting}, இது {brand} டெலிவரி உதவி மையம். உங்கள் ஆர்டருக்கான ({item}) முகவரியை கூரியரால் "
               "கண்டுபிடிக்க முடியவில்லை. வீடு/ஃப்ளாட் எண், அடையாளம் (லேண்ட்மார்க்) மற்றும் 6 இலக்க பின்கோடுடன் "
               "முழு முகவரியை அனுப்புங்கள்.",
     },
     "opener.FUTURE_DELIVERY_REQUESTED": {
-        "en": "Hi {name}, this is {brand} delivery support. You asked us to deliver your order ({item}) later. "
+        "en": "{greeting}, this is {brand} delivery support. You asked us to deliver your order ({item}) later. "
               "Which day and time suits you? We can come {days}: {windows}.",
-        "hinglish": "Namaste {name}, yeh {brand} delivery support hai. Aapne order ({item}) baad mein mangwane ko kaha "
+        "hinglish": "{greeting}, yeh {brand} delivery support hai. Aapne order ({item}) baad mein mangwane ko kaha "
                     "tha. Aapke liye kaunsa din aur time theek rahega? Hum {days} aa sakte hain: {windows}.",
-        "hi": "नमस्ते {name}, यह {brand} डिलीवरी सपोर्ट है। आपने ऑर्डर ({item}) बाद में मँगवाने को कहा था। आपके लिए "
+        "hi": "{greeting}, यह {brand} डिलीवरी सपोर्ट है। आपने ऑर्डर ({item}) बाद में मँगवाने को कहा था। आपके लिए "
               "कौन-सा दिन और समय ठीक रहेगा? हम {days} आ सकते हैं: {windows}।",
-        "ta": "வணக்கம் {name}, இது {brand} டெலிவரி உதவி மையம். உங்கள் ஆர்டரை ({item}) பின்னர் டெலிவரி செய்யச் "
+        "ta": "{greeting}, இது {brand} டெலிவரி உதவி மையம். உங்கள் ஆர்டரை ({item}) பின்னர் டெலிவரி செய்யச் "
               "சொன்னீர்கள். எந்த நாளும் நேரமும் உங்களுக்கு வசதி? நாங்கள் {days} வரலாம்: {windows}.",
     },
     "opener.CUSTOMER_REFUSED": {
-        "en": "Hi {name}, this is {brand} delivery support. Your order ({item}) was not accepted at the door. "
+        "en": "{greeting}, this is {brand} delivery support. Your order ({item}) was not accepted at the door. "
               "Would you like us to try delivering it again, or should we return it?",
-        "hinglish": "Namaste {name}, yeh {brand} delivery support hai. Aapka order ({item}) delivery ke time accept "
+        "hinglish": "{greeting}, yeh {brand} delivery support hai. Aapka order ({item}) delivery ke time accept "
                     "nahi hua. Kya hum dobara deliver karein, ya order wapas bhej dein?",
-        "hi": "नमस्ते {name}, यह {brand} डिलीवरी सपोर्ट है। आपका ऑर्डर ({item}) डिलीवरी के समय स्वीकार नहीं किया गया। "
+        "hi": "{greeting}, यह {brand} डिलीवरी सपोर्ट है। आपका ऑर्डर ({item}) डिलीवरी के समय स्वीकार नहीं किया गया। "
               "क्या हम इसे दोबारा डिलीवर करें, या ऑर्डर वापस भेज दें?",
-        "ta": "வணக்கம் {name}, இது {brand} டெலிவரி உதவி மையம். உங்கள் ஆர்டர் ({item}) டெலிவரியின் போது "
+        "ta": "{greeting}, இது {brand} டெலிவரி உதவி மையம். உங்கள் ஆர்டர் ({item}) டெலிவரியின் போது "
               "ஏற்கப்படவில்லை. மீண்டும் டெலிவரி செய்யலாமா, அல்லது ஆர்டரைத் திருப்பி அனுப்பலாமா?",
     },
     "opener.COD_NOT_READY": {
-        "en": "Hi {name}, this is {brand} delivery support. We couldn't deliver your order ({item}) because the cash "
+        "en": "{greeting}, this is {brand} delivery support. We couldn't deliver your order ({item}) because the cash "
               "payment of ₹{amount} wasn't ready. You can pay online instead (we'll send a secure link), or we can "
               "come again on another day. What would you prefer?",
-        "hinglish": "Namaste {name}, yeh {brand} delivery support hai. ₹{amount} cash ready na hone ki wajah se aapka "
+        "hinglish": "{greeting}, yeh {brand} delivery support hai. ₹{amount} cash ready na hone ki wajah se aapka "
                     "order ({item}) deliver nahi ho paya. Aap online payment kar sakte hain (hum secure link "
                     "bhejenge), ya hum kisi aur din dobara aa sakte hain. Aap kya chahenge?",
-        "hi": "नमस्ते {name}, यह {brand} डिलीवरी सपोर्ट है। ₹{amount} नकद तैयार न होने के कारण आपका ऑर्डर ({item}) "
+        "hi": "{greeting}, यह {brand} डिलीवरी सपोर्ट है। ₹{amount} नकद तैयार न होने के कारण आपका ऑर्डर ({item}) "
               "डिलीवर नहीं हो पाया। आप ऑनलाइन भुगतान कर सकते हैं (हम सुरक्षित लिंक भेजेंगे), या हम किसी और दिन दोबारा "
               "आ सकते हैं। आप क्या चाहेंगे?",
-        "ta": "வணக்கம் {name}, இது {brand} டெலிவரி உதவி மையம். ₹{amount} பணம் தயாராக இல்லாததால் உங்கள் ஆர்டரை "
+        "ta": "{greeting}, இது {brand} டெலிவரி உதவி மையம். ₹{amount} பணம் தயாராக இல்லாததால் உங்கள் ஆர்டரை "
               "({item}) டெலிவரி செய்ய முடியவில்லை. நீங்கள் ஆன்லைனில் பணம் செலுத்தலாம் (பாதுகாப்பான லிங்க் "
               "அனுப்புவோம்), அல்லது வேறொரு நாளில் மீண்டும் வரலாம். உங்களுக்கு எது வசதி?",
     },
     "opener.default": {
-        "en": "Hi {name}, this is {brand} delivery support. We couldn't deliver your order ({item}). "
+        "en": "{greeting}, this is {brand} delivery support. We couldn't deliver your order ({item}). "
               "Would you like us to try again, or should we return it?",
-        "hinglish": "Namaste {name}, yeh {brand} delivery support hai. Aapka order ({item}) deliver nahi ho paya. "
+        "hinglish": "{greeting}, yeh {brand} delivery support hai. Aapka order ({item}) deliver nahi ho paya. "
                     "Kya hum dobara koshish karein, ya order wapas bhej dein?",
-        "hi": "नमस्ते {name}, यह {brand} डिलीवरी सपोर्ट है। आपका ऑर्डर ({item}) डिलीवर नहीं हो पाया। क्या हम दोबारा "
+        "hi": "{greeting}, यह {brand} डिलीवरी सपोर्ट है। आपका ऑर्डर ({item}) डिलीवर नहीं हो पाया। क्या हम दोबारा "
               "कोशिश करें, या ऑर्डर वापस भेज दें?",
-        "ta": "வணக்கம் {name}, இது {brand} டெலிவரி உதவி மையம். உங்கள் ஆர்டரை ({item}) டெலிவரி செய்ய முடியவில்லை. "
+        "ta": "{greeting}, இது {brand} டெலிவரி உதவி மையம். உங்கள் ஆர்டரை ({item}) டெலிவரி செய்ய முடியவில்லை. "
               "மீண்டும் முயற்சிக்கலாமா, அல்லது ஆர்டரைத் திருப்பி அனுப்பலாமா?",
     },
     # ------------------------------------------------------------------ questions
@@ -156,6 +156,16 @@ T: dict[str, dict[str, str]] = {
         "ta": "டெலிவரி செய்யக்கூடிய வேறு முகவரி தர முடியுமா, அல்லது ஆர்டரைத் திருப்பி அனுப்பலாமா?",
     },
     # ------------------------------------------------------------------ information
+    "info.coverage": {
+        "en": "I can't share a list of the areas we deliver to, but I can check any full address you send, "
+              "with its 6-digit pincode.",
+        "hinglish": "Delivery areas ki list hum share nahi kar sakte, lekin aap 6-digit pincode ke saath jo bhi "
+                    "poora address bhejenge, hum use check kar lenge.",
+        "hi": "डिलीवरी वाले इलाकों की सूची हम नहीं दे सकते, लेकिन आप 6 अंकों के पिनकोड के साथ जो भी पूरा पता "
+              "भेजेंगे, हम उसे जाँच लेंगे।",
+        "ta": "நாங்கள் டெலிவரி செய்யும் பகுதிகளின் பட்டியலைத் தர முடியாது, ஆனால் 6 இலக்க பின்கோடுடன் நீங்கள் "
+              "அனுப்பும் எந்த முழு முகவரியையும் சரிபார்க்க முடியும்.",
+    },
     "info.not_serviceable": {
         "en": "Sorry, we don't deliver to pincode {pin} yet.",
         "hinglish": "Maaf kijiye, pincode {pin} par abhi humari delivery nahi hoti.",
@@ -340,6 +350,119 @@ T: dict[str, dict[str, str]] = {
                         "hi": "ऑनलाइन भुगतान लिंक {link}", "ta": "ஆன்லைன் பேமெண்ட் லிங்க் {link}"},
     "summary.rto": {"en": "the order will be returned", "hinglish": "order wapas bheja jayega",
                     "hi": "ऑर्डर वापस भेजा जाएगा", "ta": "ஆர்டர் திருப்பி அனுப்பப்படும்"},
+
+    # ------------------------------------------------------------------ brand rules (G2)
+    # Whole-sentence variants, picked when a brand switches an outcome off (`.no_rto`, `.no_prepaid`)
+    # or uses the formal tone (`.formal`). Never joined from fragments: Hindi and Tamil word order differs.
+    "opener.CUSTOMER_REFUSED.no_rto": {
+        "en": "{greeting}, this is {brand} delivery support. Your order ({item}) was not accepted at the door. "
+              "Would you like us to try delivering it again?",
+        "hinglish": "{greeting}, yeh {brand} delivery support hai. Aapka order ({item}) delivery ke time accept nahi "
+                    "hua. Kya hum ise dobara deliver karein?",
+        "hi": "{greeting}, यह {brand} डिलीवरी सपोर्ट है। आपका ऑर्डर ({item}) डिलीवरी के समय स्वीकार नहीं किया गया। "
+              "क्या हम इसे दोबारा डिलीवर करें?",
+        "ta": "{greeting}, இது {brand} டெலிவரி உதவி மையம். உங்கள் ஆர்டர் ({item}) டெலிவரியின் போது ஏற்கப்படவில்லை. "
+              "மீண்டும் டெலிவரி செய்யலாமா?",
+    },
+    "opener.default.no_rto": {
+        "en": "{greeting}, this is {brand} delivery support. We couldn't deliver your order ({item}). "
+              "Would you like us to try again?",
+        "hinglish": "{greeting}, yeh {brand} delivery support hai. Aapka order ({item}) deliver nahi ho paya. "
+                    "Kya hum dobara koshish karein?",
+        "hi": "{greeting}, यह {brand} डिलीवरी सपोर्ट है। आपका ऑर्डर ({item}) डिलीवर नहीं हो पाया। क्या हम दोबारा कोशिश करें?",
+        "ta": "{greeting}, இது {brand} டெலிவரி உதவி மையம். உங்கள் ஆர்டரை ({item}) டெலிவரி செய்ய முடியவில்லை. "
+              "மீண்டும் முயற்சிக்கலாமா?",
+    },
+    "opener.COD_NOT_READY.no_prepaid": {
+        "en": "{greeting}, this is {brand} delivery support. We couldn't deliver your order ({item}) because the cash "
+              "payment of ₹{amount} wasn't ready. Would you like us to come again on another day, or should we "
+              "return it?",
+        "hinglish": "{greeting}, yeh {brand} delivery support hai. ₹{amount} cash ready na hone ki wajah se aapka "
+                    "order ({item}) deliver nahi ho paya. Kya hum kisi aur din dobara aayein, ya order wapas bhej "
+                    "dein?",
+        "hi": "{greeting}, यह {brand} डिलीवरी सपोर्ट है। ₹{amount} नकद तैयार न होने के कारण आपका ऑर्डर ({item}) डिलीवर "
+              "नहीं हो पाया। क्या हम किसी और दिन दोबारा आएँ, या ऑर्डर वापस भेज दें?",
+        "ta": "{greeting}, இது {brand} டெலிவரி உதவி மையம். ₹{amount} பணம் தயாராக இல்லாததால் உங்கள் ஆர்டரை ({item}) "
+              "டெலிவரி செய்ய முடியவில்லை. வேறொரு நாளில் மீண்டும் வரலாமா, அல்லது ஆர்டரைத் திருப்பி அனுப்பலாமா?",
+    },
+    "opener.COD_NOT_READY.no_prepaid.no_rto": {
+        "en": "{greeting}, this is {brand} delivery support. We couldn't deliver your order ({item}) because the cash "
+              "payment of ₹{amount} wasn't ready. Would you like us to come again on another day?",
+        "hinglish": "{greeting}, yeh {brand} delivery support hai. ₹{amount} cash ready na hone ki wajah se aapka "
+                    "order ({item}) deliver nahi ho paya. Kya hum kisi aur din dobara aayein?",
+        "hi": "{greeting}, यह {brand} डिलीवरी सपोर्ट है। ₹{amount} नकद तैयार न होने के कारण आपका ऑर्डर ({item}) डिलीवर "
+              "नहीं हो पाया। क्या हम किसी और दिन दोबारा आएँ?",
+        "ta": "{greeting}, இது {brand} டெலிவரி உதவி மையம். ₹{amount} பணம் தயாராக இல்லாததால் உங்கள் ஆர்டரை ({item}) "
+              "டெலிவரி செய்ய முடியவில்லை. வேறொரு நாளில் மீண்டும் வரலாமா?",
+    },
+    "ask.want.no_rto": {
+        "en": "Do you still want this order? If yes, tell us a day and time.",
+        "hinglish": "Kya aapko yeh order abhi bhi chahiye? Haan, to din aur time bataiye.",
+        "hi": "क्या आपको यह ऑर्डर अभी भी चाहिए? हाँ, तो दिन और समय बताइए।",
+        "ta": "இந்த ஆர்டர் இன்னும் உங்களுக்கு வேண்டுமா? வேண்டுமென்றால் நாள் மற்றும் நேரத்தைச் சொல்லுங்கள்.",
+    },
+    "ask.choice_cod.no_rto": {
+        "en": "Would you like to pay online, or have us come again another day?",
+        "hinglish": "Kya aap online payment karna chahenge, ya hum kisi aur din aayein?",
+        "hi": "क्या आप ऑनलाइन भुगतान करना चाहेंगे, या हम किसी और दिन आएँ?",
+        "ta": "ஆன்லைனில் பணம் செலுத்த விரும்புகிறீர்களா, அல்லது வேறொரு நாளில் வரலாமா?",
+    },
+    "ask.address_or_rto.no_rto": {
+        "en": "Could you share another address we can deliver to?",
+        "hinglish": "Kya aap koi doosra address de sakte hain?",
+        "hi": "क्या आप कोई दूसरा पता दे सकते हैं?",
+        "ta": "டெலிவரி செய்யக்கூடிய வேறு முகவரி தர முடியுமா?",
+    },
+    "nopromise.no_rto": {
+        "en": "Sorry, we can't offer discounts or refunds. We can re-attempt the delivery at a time that suits you. "
+              "Shall we do that?",
+        "hinglish": "Maaf kijiye, hum discount ya refund nahi de sakte. Hum aapki suvidha ke time par dobara delivery "
+                    "kar sakte hain. Kya hum aisa karein?",
+        "hi": "माफ़ कीजिए, हम छूट या रिफंड नहीं दे सकते। हम आपकी सुविधा के समय पर दोबारा डिलीवरी कर सकते हैं। "
+              "क्या हम ऐसा करें?",
+        "ta": "மன்னிக்கவும், தள்ளுபடி அல்லது ரீஃபண்ட் வழங்க முடியாது. உங்களுக்கு வசதியான நேரத்தில் மீண்டும் டெலிவரி "
+              "செய்யலாம். அப்படிச் செய்யலாமா?",
+    },
+    "done.reattempt.formal": {
+        "en": "Thank you. Your delivery is booked for {day}, {window}. Please keep your phone reachable.",
+        "hinglish": "Dhanyavaad. Aapki delivery {day}, {window} ke liye book ho gayi hai. Kripya apna phone on "
+                    "rakhiye.",
+        "hi": "धन्यवाद। आपकी डिलीवरी {day}, {window} के लिए बुक हो गई है। कृपया अपना फ़ोन चालू रखिए।",
+        "ta": "நன்றி. உங்கள் டெலிவரி {day}, {window} பதிவு செய்யப்பட்டுள்ளது. தயவுசெய்து உங்கள் போனை ஆன் நிலையில் "
+              "வைத்திருங்கள்.",
+    },
+    "done.address.formal": {
+        "en": "Thank you. The delivery address has been updated to: {address}.",
+        "hinglish": "Dhanyavaad. Delivery ka address badal diya gaya hai: {address}.",
+        "hi": "धन्यवाद। डिलीवरी का पता बदल दिया गया है: {address}।",
+        "ta": "நன்றி. டெலிவரி முகவரி மாற்றப்பட்டுள்ளது: {address}.",
+    },
+    "done.prepaid.formal": {
+        "en": "Thank you. Please complete the payment here: {link}. Once it is paid, your order will be delivered "
+              "without cash.",
+        "hinglish": "Dhanyavaad. Kripya yahan payment kijiye: {link}. Payment ke baad order bina cash ke deliver hoga.",
+        "hi": "धन्यवाद। कृपया यहाँ भुगतान कीजिए: {link}। भुगतान के बाद ऑर्डर बिना नकद के डिलीवर होगा।",
+        "ta": "நன்றி. தயவுசெய்து இங்கே பணம் செலுத்துங்கள்: {link}. பணம் செலுத்திய பிறகு ஆர்டர் பணமின்றி டெலிவரி "
+              "செய்யப்படும்.",
+    },
+    "done.rto.formal": {
+        "en": "Thank you for letting us know. We have cancelled the delivery, and the order will be returned.",
+        "hinglish": "Batane ke liye dhanyavaad. Delivery cancel kar di gayi hai aur order wapas bheja jayega.",
+        "hi": "बताने के लिए धन्यवाद। डिलीवरी रद्द कर दी गई है और ऑर्डर वापस भेजा जाएगा।",
+        "ta": "தெரிவித்ததற்கு நன்றி. டெலிவரி ரத்து செய்யப்பட்டது, ஆர்டர் திருப்பி அனுப்பப்படும்.",
+    },
+    "thanks.formal": {
+        "en": "You are welcome. Thank you for your time.",
+        "hinglish": "Aapka swagat hai. Aapke samay ke liye dhanyavaad.",
+        "hi": "आपका स्वागत है। आपके समय के लिए धन्यवाद।",
+        "ta": "உங்கள் நேரத்திற்கு மிக்க நன்றி.",
+    },
+    "ask.change.formal": {
+        "en": "Certainly. What would you like to change?",
+        "hinglish": "Bilkul. Aap kya badalna chahenge?",
+        "hi": "बिल्कुल। आप क्या बदलना चाहेंगे?",
+        "ta": "நிச்சயமாக. எதை மாற்ற விரும்புகிறீர்கள்?",
+    },
 }
 
 # ---------------------------------------------------------------------- day, slot and window wording
@@ -371,6 +494,23 @@ _SLOT_NAME = {
 }
 _OR = {"en": "or", "hinglish": "ya", "hi": "या", "ta": "அல்லது"}
 _NEAR = {"en": "near {x}", "hinglish": "{x} ke paas", "hi": "{x} के पास", "ta": "{x} அருகில்"}
+
+
+# How the bot greets the customer by name, per brand tone. "friendly" is the original wording.
+GREETINGS: dict[str, dict[str, tuple[str, str]]] = {
+    "friendly": {"en": ("Hi {first}", "Hi there"), "hinglish": ("Namaste {first}", "Namaste"),
+                 "hi": ("नमस्ते {first}", "नमस्ते"), "ta": ("வணக்கம் {first}", "வணக்கம்")},
+    "formal": {"en": ("Dear {full}", "Dear customer"), "hinglish": ("Namaste {first} ji", "Namaste"),
+               "hi": ("नमस्ते {first} जी", "नमस्ते"), "ta": ("வணக்கம் {first} அவர்களே", "வணக்கம்")},
+}
+
+
+def greeting(tone: str, lang: str, customer_name: str | None) -> str:
+    full = " ".join((customer_name or "").split())
+    first = full.split(" ")[0] if full else ""
+    table = GREETINGS.get(tone, GREETINGS["friendly"])
+    named, anonymous = table.get(lang) or table["en"]
+    return named.format(first=first, full=full) if first else anonymous
 
 
 def _h12(hour: int) -> str:

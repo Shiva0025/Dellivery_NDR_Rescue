@@ -28,6 +28,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent import templates as tpl
+from app.agent.brand import DEFAULT_RULES, BrandRules
 from app.agent.dates import (
     SLOTS,
     SlotWindow,
@@ -41,7 +42,7 @@ from app.agent.dates import (
     today_ist,
 )
 from app.agent.llm import LLMExtractor
-from app.agent.nlu import Parse, looks_like_address, parse_message
+from app.agent.nlu import Parse, city_for_pincode, looks_like_address, parse_message
 from app.agent.writeback import WriteOutcome, perform_write
 from app.models import NDR, Conversation, LLMCall, OptOut, TimelineEvent
 from app.security import keyed_hash
@@ -73,6 +74,7 @@ class TurnContext:
     windows: dict[str, SlotWindow]
     llm: LLMExtractor | None = None
     opt_out_scope: str = "phone"
+    brand: BrandRules = DEFAULT_RULES  # the brand's tone, allowed outcomes and reply languages (G2)
 
 
 def opt_out_subject(ndr: NDR, scope: str) -> str:
@@ -97,14 +99,39 @@ class Turn:
 
     @property
     def lang(self) -> str:
-        return self.conv.language if self.conv.language in tpl.LANGS else "en"
+        # conv.language keeps what the customer writes (for metrics); replies use the closest language
+        # the brand allows.
+        return self.ctx.brand.reply_language(self.conv.language)
+
+    @property
+    def rules(self) -> BrandRules:
+        return self.ctx.brand
 
     @property
     def pending(self) -> str | None:
         return self.sd.get("pending")
 
     def say(self, key: str, **params: object) -> None:
-        self.out.append(tpl.render(key, self.lang, **params))
+        self.out.append(tpl.render(self._variant(key), self.lang, **params))
+
+    def _variant(self, key: str) -> str:
+        """The brand's version of a template: without the outcomes it switched off, in its tone."""
+        off = [f"no_{a}" for a in ("prepaid", "rto") if not self.rules.allows(a)]
+        for candidate in ([".".join([key, *off])] if len(off) > 1 else []) + [f"{key}.{o}" for o in off]:
+            if candidate in tpl.T:
+                key = candidate
+                break
+        toned = f"{key}.{self.rules.tone}"
+        return toned if toned in tpl.T else key
+
+    def _adapt_pending(self, pending: str) -> str:
+        """Without prepaid, the cash-on-delivery question becomes the plain one; without RTO, the
+        'again or return?' question becomes 'do you still want it?' (yes books, no goes to ops)."""
+        if pending == "choice_cod" and not self.rules.allows("prepaid"):
+            pending = "choice"
+        if pending == "choice" and not self.rules.allows("rto"):
+            pending = "want"
+        return pending
 
     def event(self, type_: str, actor: str = "bot", **payload: object) -> None:
         self.ctx.session.add(TimelineEvent(awb=self.ndr.awb, ndr_id=self.ndr.ndr_id, at=self.ctx.now,
@@ -126,9 +153,21 @@ class Turn:
         days = bookable_days(self.ctx.now, self.ctx.windows)
         return tpl.join_or([tpl.day_label(d, self._today(), self.lang) for d in days], self.lang)
 
+    def address_city(self) -> str:
+        """The city for the new address: the one the customer named; else the NDR's own city if the new
+        pincode is in the same postal district; else the city that pincode belongs to; else the NDR's city."""
+        d, ndr_address = self.draft, self.ndr.address or {}
+        ndr_city = ndr_address.get("city") or ""
+        if d.get("city"):
+            return d["city"]
+        pincode = d.get("pincode") or ""
+        if ndr_city and pincode[:3] == str(ndr_address.get("pincode") or "")[:3]:
+            return ndr_city
+        return city_for_pincode(pincode) or ndr_city
+
     def address_text(self) -> str:
-        city = (self.ndr.address or {}).get("city")
-        return tpl.address_text(self.draft["line1"], self.draft.get("landmark"), city, self.draft["pincode"], self.lang)
+        return tpl.address_text(self.draft["line1"], self.draft.get("landmark"), self.address_city(),
+                                self.draft["pincode"], self.lang)
 
     def item_text(self) -> str:
         names = [f"{i.get('qty', 1)} x {i.get('name')}" if int(i.get("qty", 1) or 1) > 1 else str(i.get("name"))
@@ -139,6 +178,14 @@ class Turn:
 
     def ask(self, pending: str) -> None:
         """Ask the question for `pending` and remember that we are waiting on it."""
+        pending = self._adapt_pending(pending)
+        action = self.draft.get("action")
+        if pending == "confirm" and (not action or not self.rules.allows(action)):
+            # Nothing left to confirm (the outcome was dropped, or the brand switched it off since the
+            # proposal): ask for the outcome again instead of repeating a proposal we may not book.
+            self.draft = {}
+            self.conv.state = "COLLECTING"
+            pending = self._adapt_pending("choice")
         self.sd["pending"] = pending
         if pending == "want":
             self.say("ask.want")
@@ -161,8 +208,8 @@ class Turn:
         elif pending == "change":
             self.say("ask.change")
         else:
-            self.sd["pending"] = "choice"
-            self.say("ask.choice")
+            self.sd["pending"] = self._adapt_pending("choice")
+            self.say("ask.want" if self.sd["pending"] == "want" else "ask.choice")
 
     def _ask_slot(self) -> None:
         day = date.fromisoformat(self.draft["date"])
@@ -189,10 +236,10 @@ class Turn:
     async def opener(self) -> list[str]:
         reason = self.ndr.reason_code
         key = f"opener.{reason}" if f"opener.{reason}" in tpl.T else "opener.default"
-        first_name = (self.ndr.customer_name or "").split(" ")[0] or "there"
-        self.say(key, name=first_name, brand=self.ndr.brand, item=self.item_text(), amount=self.ndr.cod_amount,
+        self.say(key, greeting=tpl.greeting(self.rules.tone, self.lang, self.ndr.customer_name),
+                 brand=self.ndr.brand, item=self.item_text(), amount=self.ndr.cod_amount,
                  days=self.days_text(), windows=tpl.windows_list(self.ctx.windows, self.lang))
-        self.sd["pending"] = OPENER_PENDING.get(reason, "choice")
+        self.sd["pending"] = self._adapt_pending(OPENER_PENDING.get(reason, "choice"))
         self.event("CONTACTED", channel=self.conv.channel, language=self.lang)
         return self.save()
 
@@ -319,7 +366,7 @@ class Turn:
             # Never promise a refund, discount or free delivery. Offer the real options instead.
             self.event("NO_PROMISE", reason="discount_or_refund_requested")
             self.say("nopromise")
-            self.sd["pending"] = "choice"
+            self.sd["pending"] = self._adapt_pending("choice")
             conv.state = "COLLECTING"
             return
         if "off_topic" in p.intents and not self._actionable(p):
@@ -337,6 +384,12 @@ class Turn:
             if not self._actionable(p) and not (p.yes or p.no):
                 self.ask(self.pending or "choice")
                 return
+        if "coverage_question" in p.intents:
+            # Only asked with no outcome, day or address in the message: answer it and repeat our question,
+            # leaving the draft as it was (an "ok" in it is not a yes to a proposal).
+            self.say("info.coverage")
+            self.ask(self.pending or "choice")
+            return
 
         pending = self.pending
         if (pending == "confirm" and p.yes and self.draft.get("action") not in (None, "reattempt")
@@ -350,9 +403,19 @@ class Turn:
         if pending == "change" and not changed and not p.yes:
             self._unclear()
             return
+        if pending == "address_or_rto" and not changed and self.draft.get("action") == "address":
+            # Nothing new after "we don't deliver to that pincode: another address, or return?". The street
+            # we hold belongs to the pincode we just turned down, so ask for a whole address, not its pincode.
+            if p.no:
+                self._unclear()
+            else:
+                self.ask("address")
+            return
         if pending == "confirm" and self.draft.get("action"):
             if changed:
                 await self._next_step()
+            elif p.yes and not self.rules.allows(self.draft["action"]):
+                self._brand_handoff()  # the brand switched this outcome off after we proposed it
             elif p.yes:
                 await self._execute()
             elif p.no:
@@ -399,7 +462,8 @@ class Turn:
         action = self._requested_action(p)
         if action and action != self.draft.get("action"):
             # A new outcome replaces the old draft; address details already given are kept.
-            kept = {k: v for k, v in self.draft.items() if k in ("line1", "landmark", "pincode", "bad_pincode")}
+            kept = {k: v for k, v in self.draft.items()
+                    if k in ("line1", "landmark", "city", "pincode", "bad_pincode")}
             self.draft = {"action": action, **(kept if action == "address" else {})}
         action = self.draft.get("action")
         if action == "reattempt":
@@ -419,8 +483,11 @@ class Turn:
             if p.line1:
                 self.draft["line1"] = p.line1
                 self.draft["landmark"] = p.landmark
+                self.draft["city"] = p.city  # a new street line brings its own city, or none
             elif p.landmark:
                 self.draft["landmark"] = p.landmark
+            if p.city and not p.line1:
+                self.draft["city"] = p.city
             if p.pincode:
                 self.draft["pincode"] = p.pincode
                 self.draft.pop("bad_pincode", None)
@@ -445,6 +512,9 @@ class Turn:
         """Ask for what is missing, or repeat the complete outcome back for a yes."""
         self.conv.state = "COLLECTING"
         action = self.draft.get("action")
+        if action and not self.rules.allows(action):
+            self._brand_handoff()
+            return
         if action == "reattempt":
             await self._next_reattempt()
         elif action == "address":
@@ -557,7 +627,7 @@ class Turn:
                     "note": d.get("note") or "Customer confirmed via NDR rescue chat"}
         if action == "address":
             return {"line1": d["line1"], "landmark": d.get("landmark") or "",
-                    "city": (self.ndr.address or {}).get("city") or "", "pincode": d["pincode"]}
+                    "city": self.address_city(), "pincode": d["pincode"]}
         if action == "rto":
             return {"reason": d.get("reason", "customer_refused")}
         return {}
@@ -648,6 +718,15 @@ class Turn:
             return
         self.say("clarify")
         self.ask(self.pending or "choice")
+
+    def _brand_handoff(self) -> None:
+        """The customer wants an outcome this brand's bot may not book: nothing is written, ops decide."""
+        action = self.draft.get("action")
+        self.event("BRAND_RULE", action=action, rule="outcome_not_allowed_for_bot")
+        self.draft = {}
+        if self.pending == "confirm":
+            self.sd["pending"] = self._adapt_pending("choice")  # nothing to confirm any more
+        self._handoff(f"brand_rule_{action}")
 
     def _handoff(self, reason: str, key: str = "handoff") -> None:
         self.conv.state, self.conv.controller = "HANDED_OFF", "human"

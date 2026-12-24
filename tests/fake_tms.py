@@ -7,8 +7,9 @@ The fake copies the behaviour measured against the real sandbox on 2026-12-21:
 - a write with a NEW key is applied again, so a second REATTEMPT_SCHEDULED appears in the timeline
 - re-attempt dates must fall between today and today+3 (IST) and not on a Sunday; slots are
   morning, afternoon or evening
-- address writes to an unserviceable pincode return 422 NOT_SERVICEABLE (110001 and 999999 are
-  unserviceable on the sandbox)
+- address writes to an unserviceable pincode return 422 NOT_SERVICEABLE. Many valid pincodes are
+  unserviceable on the sandbox (seen on 23 Dec: 110001, 560001, 560100, 400001, 600001, 999999; 110033
+  and 560038 are served); the fake models 110001 and 999999
 - an NDR found by ?awb= is returned even when closed; a re-attempt or an RTO closes it (an address
   or payment-mode change leaves it open, checked 2026-12-22); new NDRs are appended to the feed
 - POST /v1/webhooks {"url"} registers a webhook (recorded in `webhooks`, never called)

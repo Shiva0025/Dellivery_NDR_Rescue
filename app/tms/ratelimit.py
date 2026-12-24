@@ -95,10 +95,17 @@ class SlidingWindowLimiter:
 _registry: dict[str, SlidingWindowLimiter] = {}
 
 
+# The TMS counts a request when it arrives; we count it when we decide to send it. Reusing a slot exactly
+# 60 s later let the TMS see 31 in its window whenever an older request had taken a little longer to
+# arrive (4 requests over the limit in the local load test). A 2 s margin absorbs that jitter.
+ARRIVAL_MARGIN_SECONDS = 2.0
+
+
 def limiter_for_key(api_key: str, *, limit: int = 30, write_reserve: int = 5,
                     burst: int | None = None) -> SlidingWindowLimiter:
     """One limiter per API key, shared by every client in this process. Keyed by hash, not the raw key."""
     digest = hashlib.sha256(api_key.encode()).hexdigest()
     if digest not in _registry:
-        _registry[digest] = SlidingWindowLimiter(limit=limit, write_reserve=write_reserve, burst=burst)
+        _registry[digest] = SlidingWindowLimiter(limit=limit, write_reserve=write_reserve, burst=burst,
+                                                 window_seconds=60.0 + ARRIVAL_MARGIN_SECONDS)
     return _registry[digest]

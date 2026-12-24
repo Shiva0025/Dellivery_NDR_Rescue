@@ -47,6 +47,7 @@ async function api(path, options = {}) {
   let data = null;
   try { data = await res.json(); } catch (_) { /* empty body */ }
   if (res.status === 401 && path !== "/api/console/login") { showLogin(); throw new Error("log in first"); }
+  if (res.status === 403 && await signedInElsewhere()) throw new Error("another tab changed who is logged in here");
   if (!res.ok) {
     const detail = data && data.detail;
     throw new Error(typeof detail === "string" ? detail : (Array.isArray(detail) ? detail.map((d) => d.msg).join("; ") : `HTTP ${res.status}`));
@@ -101,6 +102,25 @@ async function boot() {
   await Promise.all([loadRows(), loadMetrics(), loadSeed()]);
   connectStream();
 }
+
+// Every tab of this site shares one login cookie. If another tab logs in as someone else, this tab would
+// keep showing the old name and role while its requests go out as the new user. Notice that and re-render.
+async function signedInElsewhere() {
+  if (!state.me) return false;
+  let res;
+  try { res = await fetch("/api/console/me", { credentials: "same-origin" }); } catch (_) { return false; }
+  if (res.status === 401) { showLogin(); return true; }
+  if (!res.ok) return false;
+  const me = await res.json().catch(() => null);
+  if (!me || (me.email === state.me.email && me.role === state.me.role)) return false;
+  state.selected = null;
+  $("detail").replaceChildren(el("p", { class: "muted empty" }, "Pick a shipment on the left."));
+  await boot();
+  flash(`This browser is now signed in as ${me.email} (${me.role === "ops_head" ? "ops head" : "agent"}): another tab logged in.`, true);
+  return true;
+}
+window.addEventListener("focus", () => { signedInElsewhere(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) signedInElsewhere(); });
 
 $("login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -327,7 +347,8 @@ function renderDetail(d, withTms) {
       ["Courier remark", s.courier_remark], ["Payment", s.payment_mode === "COD" ? `COD ₹${s.cod_amount}` : s.payment_mode],
       ["Items", (s.items || []).map((i) => `${i.qty || 1} × ${i.name}`).join(", ")],
       ["Address", [s.address.line1, s.address.landmark, s.address.city, s.address.pincode].filter(Boolean).join(", ")],
-      ["Outcome", d.final_outcome ? (OUTCOME[d.final_outcome] || d.final_outcome) : "none yet"]]
+      ["Outcome", d.final_outcome ? (OUTCOME[d.final_outcome] || d.final_outcome) : "none yet"],
+      ["Bot rules", rulesText(d.brand_rules)]]
       .flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v || "–")]));
 
   const outbox = d.outbox.length ? el("table", { class: "table" },
@@ -409,6 +430,66 @@ function flash(text, isError) {
   document.body.append(n);
   setTimeout(() => n.remove(), isError ? 6000 : 2500);
 }
+
+// ------------------------------------------------------------------ brand rules (G2)
+
+function rulesText(r) {
+  if (!r) return "";
+  const text = `${r.tone} · offers ${r.actions.map((a) => OUTCOME[a] || a).join(", ")} · replies in ${r.languages.map((l) => LANG[l] || l).join(", ")}`;
+  return r.eval_defaults ? `${text} (eval API: always the defaults)` : text;
+}
+
+function check(name, value, checked, disabled) {
+  return el("label", { class: "check" }, el("input", { type: "checkbox", name, value, checked, disabled }), " ", name === "actions" ? OUTCOME[value] : LANG[value]);
+}
+
+function brandCard(b, meta) {
+  const form = el("form", { class: "brand-card card" },
+    el("div", { class: "brand-head" }, el("strong", {}, b.brand), " ",
+      el("span", { class: "pill" }, b.customised ? "custom rules" : "defaults")),
+    el("label", {}, "Tone ", el("select", { name: "tone", disabled: !meta.can_edit },
+      ...meta.tones.map((t) => el("option", { value: t, selected: t === b.tone }, t === "friendly" ? "Friendly (default)" : "Formal")))),
+    el("div", { class: "checks" }, el("span", { class: "muted small" }, "Outcomes the bot may offer and book"),
+      check("actions", "reattempt", true, true),
+      ...meta.optional_actions.map((a) => check("actions", a, b.actions.includes(a), !meta.can_edit))),
+    el("div", { class: "checks" }, el("span", { class: "muted small" }, "Languages the bot replies in"),
+      ...meta.languages.map((l) => check("languages", l, b.languages.includes(l), !meta.can_edit))),
+    meta.can_edit ? el("div", { class: "actions" },
+      el("button", { type: "submit", class: "primary" }, "Save"),
+      el("button", { type: "button", class: "ghost", disabled: !b.customised, onclick: () => resetBrand(b.brand, form, meta) }, "Reset to defaults")) : null);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const picked = (name) => [...form.querySelectorAll(`input[name=${name}]:checked`)].map((i) => i.value);
+    try {
+      const saved = await api("/api/console/brands", { method: "PUT", body: { brand: b.brand, tone: form.querySelector("select[name=tone]").value, actions: picked("actions"), languages: picked("languages") } });
+      flash(`Saved the rules for ${b.brand}`);
+      form.replaceWith(brandCard(saved, meta));
+    } catch (err) { flash(err.message, true); }
+  });
+  return form;
+}
+
+async function resetBrand(brand, form, meta) {
+  try {
+    const fresh = await api("/api/console/brands/reset", { method: "POST", body: { brand } });
+    flash(`${brand} is back on the defaults`);
+    form.replaceWith(brandCard(fresh, meta));
+  } catch (err) { flash(err.message, true); }
+}
+
+async function showBrands() {
+  state.selected = null;
+  state.detail = null;
+  for (const b of document.querySelectorAll(".row")) b.classList.remove("on");
+  let meta;
+  try { meta = await api("/api/console/brands"); } catch (err) { flash(err.message, true); return; }
+  $("detail").replaceChildren(
+    el("div", { class: "detail-head" }, el("div", {}, el("h2", {}, "Brand rules"), el("p", { class: "muted small" }, meta.note),
+      meta.can_edit ? null : el("p", { class: "muted small" }, "Only the ops head can change them."))),
+    el("div", { class: "brands" }, ...(meta.brands.length ? meta.brands.map((b) => brandCard(b, meta)) : [el("p", { class: "muted" }, "No brands yet.")])));
+}
+
+$("brands-btn").addEventListener("click", showBrands);
 
 // ------------------------------------------------------------------ demo seeding
 

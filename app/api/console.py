@@ -29,6 +29,15 @@ from pydantic import BaseModel, Field
 from sqlalchemy import case, func, select
 
 from app.agent import templates as tpl
+from app.agent.brand import (
+    ALL_LANGUAGES,
+    DEFAULT_RULES,
+    OPTIONAL_ACTIONS,
+    TONES,
+    load_rules,
+    normalise,
+    rules_from_row,
+)
 from app.agent.conversations import is_locally_opted_out, store_messages, turn_context
 from app.agent.dates import SLOTS, check_day, slot_available
 from app.agent.engine import Turn
@@ -44,7 +53,7 @@ from app.auth import (
 )
 from app.events import sse_stream
 from app.ingest import ingest_awb
-from app.models import NDR, Conversation, LLMCall, Message, OutboxWrite, Tenant, TimelineEvent, User
+from app.models import NDR, BrandSettings, Conversation, LLMCall, Message, OutboxWrite, Tenant, TimelineEvent, User
 from app.security import chat_token, decrypt
 from app.services import Services
 from app.tms import TMSAuthError, TMSRejected, TMSUnavailable
@@ -246,6 +255,7 @@ async def conversation_detail(conversation_id: str, request: Request, user: Curr
         timeline = await merged_timeline(session, client, ndr)
         emails = await _emails(session, {conv.assigned_user} if conv.assigned_user else set())
         opted_out = conv.state == "OPTED_OUT" or await is_locally_opted_out(session, ndr, svc.settings.opt_out_scope)
+        rules = DEFAULT_RULES if conv.channel == "eval" else await load_rules(session, ndr.brand)
     mine = conv.controller == "human" and (str(conv.assigned_user) == user.id or user.role == "ops_head")
     return {
         "id": str(conv.id), "state": conv.state, "queue": queue_of(conv), "controller": conv.controller,
@@ -267,6 +277,8 @@ async def conversation_detail(conversation_id: str, request: Request, user: Curr
         "history": [{"id": str(i), "state": s, "channel": ch, "opened_at": _iso(o)} for i, s, ch, o in history],
         "timeline": timeline["events"], "timeline_tms": tms, "timeline_tms_error": timeline["tms_error"],
         "slots": list(SLOTS),
+        # What the bot may do in this conversation (eval API conversations always use the defaults).
+        "brand_rules": {**rules.as_dict(), "eval_defaults": conv.channel == "eval"},
     }
 
 
@@ -348,10 +360,12 @@ async def release(conversation_id: str, request: Request, user: CurrentUser) -> 
             # The bot was waiting for a "yes" to its proposal, and someone spoke since (an agent may have
             # offered something else). Repeat the proposal, so the next "yes" confirms what is on the table.
             tenant = await session.get(Tenant, ndr.tenant_id)
-            turn = Turn(turn_context(svc, session, svc.tms_factory(decrypt(tenant.tms_api_key_enc)), conv, ndr, now))
+            tms = svc.tms_factory(decrypt(tenant.tms_api_key_enc))
+            turn = Turn(await turn_context(svc, session, tms, conv, ndr, now))
             try:
                 turn.ask("confirm")
-                conv.state = "CONFIRMING"
+                if turn.pending == "confirm":  # ask() falls back to the outcome question if nothing is left
+                    conv.state = "CONFIRMING"
             except (KeyError, ValueError):  # an incomplete draft: ask for the outcome again instead
                 turn.out.clear()
                 turn.ask("choice")
@@ -464,7 +478,7 @@ async def action(conversation_id: str, body: ActionRequest, request: Request,
         tms = svc.tms_factory(decrypt(tenant.tms_api_key_enc))
         now = svc.clock()
         fields = await _action_fields(svc, body, ndr, tms, now)
-        turn = Turn(turn_context(svc, session, tms, conv, ndr, now))
+        turn = Turn(await turn_context(svc, session, tms, conv, ndr, now))
         result = await turn.agent_action(body.action, fields, user.actor, body.note.strip())
         messages = turn.save()
         if conv.state not in ("OPTED_OUT", "SUPERSEDED"):
@@ -479,6 +493,80 @@ async def action(conversation_id: str, body: ActionRequest, request: Request,
     if result.status == "rejected":
         raise HTTPException(status_code=422, detail=f"the TMS rejected it: {result.code} {result.message or ''}")
     return {"status": result.status, "replayed": result.replayed, "messages": messages}
+
+
+# ---------------------------------------------------------------------- brand rules (G2)
+
+BRAND_NOTE = ("These rules bind the bot in web-chat conversations: its tone, the outcomes it may offer and book, "
+              "and the languages it replies in. Re-attempt is always allowed. Conversations opened through the "
+              "eval API always use the defaults. Agents can still book any outcome by hand from the console.")
+
+
+class BrandRulesRequest(BaseModel):
+    brand: str = Field(min_length=1, max_length=128)
+    tone: str
+    actions: list[str]
+    languages: list[str]
+
+
+class BrandName(BaseModel):
+    brand: str = Field(min_length=1, max_length=128)
+
+
+def _brand_row(brand: str, row: BrandSettings | None) -> dict[str, Any]:
+    return {"brand": brand, **rules_from_row(row).as_dict(), "customised": row is not None}
+
+
+async def _known_brand(session, brand: str) -> bool:
+    found = await session.execute(select(NDR.ndr_id).where(NDR.brand == brand).limit(1))
+    return found.first() is not None or await session.get(BrandSettings, brand) is not None
+
+
+@router.get("/brands")
+async def list_brands(request: Request, user: CurrentUser) -> dict[str, Any]:
+    svc = _svc(request)
+    async with svc.sessionmaker() as session:
+        names = set((await session.execute(select(NDR.brand).where(NDR.brand.is_not(None)).distinct())).scalars())
+        rows = {r.brand: r for r in (await session.execute(select(BrandSettings))).scalars()}
+    return {
+        "brands": [_brand_row(b, rows.get(b)) for b in sorted(names | set(rows))],
+        "tones": list(TONES), "optional_actions": list(OPTIONAL_ACTIONS), "languages": list(ALL_LANGUAGES),
+        "can_edit": user.role == "ops_head", "note": BRAND_NOTE,
+    }
+
+
+@router.put("/brands")
+async def save_brand(body: BrandRulesRequest, request: Request, user: CurrentUser) -> dict[str, Any]:
+    require_ops_head(user)
+    try:
+        rules = normalise(body.tone, body.actions, body.languages)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    svc = _svc(request)
+    async with svc.sessionmaker() as session:
+        if not await _known_brand(session, body.brand):
+            raise HTTPException(status_code=404, detail="unknown brand")
+        row = await session.get(BrandSettings, body.brand)
+        if row is None:
+            row = BrandSettings(brand=body.brand)
+            session.add(row)
+        row.tone, row.allowed_actions, row.languages = rules.tone, list(rules.actions), list(rules.languages)
+        await session.commit()
+        log.info("brand rules for %s set by %s: %s", body.brand, user.role, rules.as_dict())
+        return _brand_row(body.brand, row)
+
+
+@router.post("/brands/reset")
+async def reset_brand(body: BrandName, request: Request, user: CurrentUser) -> dict[str, Any]:
+    require_ops_head(user)
+    svc = _svc(request)
+    async with svc.sessionmaker() as session:
+        row = await session.get(BrandSettings, body.brand)
+        if row is not None:
+            await session.delete(row)
+            await session.commit()
+            log.info("brand rules for %s reset to the defaults by %s", body.brand, user.role)
+    return _brand_row(body.brand, None)
 
 
 # ---------------------------------------------------------------------- metrics

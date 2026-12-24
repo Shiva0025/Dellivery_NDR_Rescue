@@ -88,8 +88,7 @@ async def ingest_event(svc: Services, api_key: str, tms: TMSClient, event: dict[
             if is_new:
                 session.add(TimelineEvent(awb=ndr.awb, ndr_id=ndr.ndr_id, at=now, type="NDR_INGESTED", actor="system",
                                           payload={"source": source, "attempt_no": ndr.attempt_no}))
-            conv, messages = await open_conversation(svc, session, tms, ndr, channel="webchat", now=now,
-                                                     check_tms_opt_out=False)
+            conv, messages = await open_conversation(svc, session, tms, ndr, channel="webchat", now=now)
             await session.commit()
             if messages:
                 stats.contacted += 1

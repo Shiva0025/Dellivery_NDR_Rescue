@@ -11,9 +11,12 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent import templates as tpl
+from app.agent.brand import DEFAULT_RULES, load_rules
 from app.agent.engine import Turn, TurnContext, opt_out_subject, supersede_active
 from app.logging_setup import mask_pii
 from app.models import NDR, Conversation, Message, OptOut, Tenant
@@ -54,11 +57,16 @@ async def upsert_tenant(session: AsyncSession, api_key: str, now: datetime) -> T
     tid = tenant_id_for_key(api_key)
     tenant = await session.get(Tenant, tid)
     if tenant is None:
-        tenant = Tenant(id=tid, name="tms-tenant", tms_api_key_enc=encrypt(api_key), created_at=now)
-        session.add(tenant)
-        # The models declare no relationship(), so SQLAlchemy does not order INSERTs by foreign key:
-        # parents are flushed as soon as they are created, before any child row is added.
-        await session.flush()
+        # Insert if absent: conversations started at the same moment with a key we have not seen would all
+        # insert this row, and the losers failed on the primary key (found by the local load test). Here
+        # the others wait for the first insert and then read its row. The row is written straight away, as
+        # the models declare no relationship() and child rows must not be flushed before their parent.
+        dialect = (await session.connection()).dialect.name
+        insert = pg_insert if dialect == "postgresql" else sqlite_insert
+        await session.execute(insert(Tenant).values(
+            id=tid, name="tms-tenant", tms_api_key_enc=encrypt(api_key), created_at=now,
+        ).on_conflict_do_nothing(index_elements=["id"]))
+        tenant = await session.get(Tenant, tid)
     return tenant
 
 
@@ -100,10 +108,13 @@ def store_messages(session: AsyncSession, conv: Conversation, sender: str, texts
         conv.last_bot_at = now + timedelta(milliseconds=len(texts) - 1)
 
 
-def turn_context(svc: Services, session: AsyncSession, tms: TMSClient, conv: Conversation, ndr: NDR,
-                 now: datetime) -> TurnContext:
+async def turn_context(svc: Services, session: AsyncSession, tms: TMSClient, conv: Conversation, ndr: NDR,
+                       now: datetime) -> TurnContext:
+    # Eval API conversations always use the default brand rules: the console's demo logins are public,
+    # and a changed setting must not change how the evaluator's conversations behave.
+    rules = DEFAULT_RULES if conv.channel == "eval" else await load_rules(session, ndr.brand)
     return TurnContext(session=session, tms=tms, conv=conv, ndr=ndr, now=now, windows=svc.windows, llm=svc.llm,
-                       opt_out_scope=svc.settings.opt_out_scope)
+                       opt_out_scope=svc.settings.opt_out_scope, brand=rules)
 
 
 async def is_locally_opted_out(session: AsyncSession, ndr: NDR, scope: str) -> bool:
@@ -111,25 +122,24 @@ async def is_locally_opted_out(session: AsyncSession, ndr: NDR, scope: str) -> b
 
 
 async def open_conversation(svc: Services, session: AsyncSession, tms: TMSClient, ndr: NDR, *, channel: str,
-                            now: datetime, check_tms_opt_out: bool) -> tuple[Conversation, list[str]]:
+                            now: datetime, tms_opted_out: bool = False) -> tuple[Conversation, list[str]]:
     """Create a conversation and send the opener, unless the customer has opted out (then: silence).
 
-    The caller holds the NDR lock. `check_tms_opt_out` also reads the TMS `opted_out` flag (one GET);
-    the poller skips it when ingesting a 2,000-NDR backlog and relies on the local opt-out list, which
-    holds every STOP this service has received.
+    The caller holds the NDR lock. `tms_opted_out` is the TMS `opted_out` flag, read by the caller
+    before it opened the database session (a TMS read can wait a minute or more for a rate-limit slot,
+    and must not hold a database connection meanwhile). The poller skips that read when ingesting a
+    2,000-NDR backlog and relies on the local opt-out list, which holds every STOP this service has received.
     """
     lang = ndr.preferred_language if ndr.preferred_language in tpl.LANGS else "en"
     conv = Conversation(ndr_id=ndr.ndr_id, language=lang, channel=channel, opened_at=now, state="OPENED",
                         state_data={})
     session.add(conv)
     await session.flush()
-    opted_out = await is_locally_opted_out(session, ndr, svc.settings.opt_out_scope)
-    if not opted_out and check_tms_opt_out:
-        opted_out = await _tms_opted_out(tms, ndr)
+    opted_out = tms_opted_out or await is_locally_opted_out(session, ndr, svc.settings.opt_out_scope)
     if opted_out:
         conv.state, conv.resolved_at = "OPTED_OUT", now
         return conv, []  # STOP means no more messages, not even an opener
-    messages = await Turn(turn_context(svc, session, tms, conv, ndr, now)).opener()
+    messages = await Turn(await turn_context(svc, session, tms, conv, ndr, now)).opener()
     store_messages(session, conv, "bot", messages, now)
     return conv, messages
 
@@ -144,6 +154,7 @@ async def start_conversation(svc: Services, awb: str, api_key: str) -> tuple[uui
         raise Upstream("the TMS is not reachable right now") from exc
     if not event:
         raise NotFound("no NDR found for this AWB")
+    tms_opted_out = await _tms_opted_out(tms, str(event["awb"]))  # before the session: see open_conversation
 
     async with svc.lock_for(f"ndr:{event['ndr_id']}"):
         now = svc.clock()
@@ -152,14 +163,14 @@ async def start_conversation(svc: Services, awb: str, api_key: str) -> tuple[uui
             ndr = await upsert_ndr(session, event, tenant.id, now)
             await supersede_active(session, ndr.ndr_id, now)
             conv, messages = await open_conversation(svc, session, tms, ndr, channel="eval", now=now,
-                                                     check_tms_opt_out=True)
+                                                     tms_opted_out=tms_opted_out)
             await session.commit()
             return conv.id, messages
 
 
-async def _tms_opted_out(tms: TMSClient, ndr: NDR) -> bool:
+async def _tms_opted_out(tms: TMSClient, awb: str) -> bool:
     try:
-        shipment = await tms.get_shipment(ndr.awb)
+        shipment = await tms.get_shipment(awb)
     except (TMSUnavailable, TMSRejected, TMSAuthError):
         return False
     return bool(shipment.get("opted_out"))
@@ -185,7 +196,7 @@ async def post_message(svc: Services, conversation_id: uuid.UUID, text: str) -> 
                 raise NotFound("conversation has no shipment")
             tms = svc.tms_factory(decrypt(tenant.tms_api_key_enc))
             store_messages(session, conv, "customer", [text], now)
-            replies = await Turn(turn_context(svc, session, tms, conv, ndr, now)).handle(text)
+            replies = await Turn(await turn_context(svc, session, tms, conv, ndr, now)).handle(text)
             store_messages(session, conv, "bot", replies, now + timedelta(milliseconds=1))
             await session.commit()
             return replies

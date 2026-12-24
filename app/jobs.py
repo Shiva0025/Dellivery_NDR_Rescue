@@ -84,7 +84,8 @@ async def _nudge(svc: Services, conv_id: uuid.UUID, ndr_id: str, kind: str) -> b
                 conv.state, conv.resolved_at = "OPTED_OUT", now  # a STOP elsewhere: never message again
                 await session.commit()
                 return False
-            turn = Turn(turn_context(svc, session, svc.tms_factory(decrypt(tenant.tms_api_key_enc)), conv, ndr, now))
+            tms = svc.tms_factory(decrypt(tenant.tms_api_key_enc))
+            turn = Turn(await turn_context(svc, session, tms, conv, ndr, now))
             messages = turn.reminder() if kind == "reminder" else turn.no_reply_handoff()
             store_messages(session, conv, "bot", messages, now)
             await session.commit()
@@ -152,7 +153,7 @@ async def _retry_one(svc: Services, row_id: uuid.UUID, ndr_id: str, conv_id: uui
             conv = await session.get(Conversation, conv_id) if conv_id else None
             if row.kind == "outcome" and conv is not None and conv.state == "WRITE_PENDING":
                 # The customer is told the result in the same conversation.
-                messages = await Turn(turn_context(svc, session, tms, conv, ndr, now)).retry_write()
+                messages = await Turn(await turn_context(svc, session, tms, conv, ndr, now)).retry_write()
                 store_messages(session, conv, "bot", messages, now)
                 await session.commit()
             else:

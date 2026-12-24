@@ -62,7 +62,14 @@ _sessionmaker: async_sessionmaker[AsyncSession] | None = None
 def get_engine() -> AsyncEngine:
     global _engine, _sessionmaker
     if _engine is None:
-        _engine = make_engine(get_settings().async_database_url, pool_pre_ping=True)
+        url = get_settings().async_database_url
+        pool: dict = {}
+        if url.startswith("postgresql"):
+            # A message turn can wait a minute or more for a TMS rate-limit slot while it holds a connection. The
+            # default pool (5 + 10, 30 s timeout) ran out with 30 customers on one TMS key in the load test.
+            # 30 connections is well inside Neon's limit for its smallest compute.
+            pool = {"pool_size": 10, "max_overflow": 20, "pool_timeout": 60}
+        _engine = make_engine(url, pool_pre_ping=True, **pool)
         _sessionmaker = async_sessionmaker(_engine, expire_on_commit=False)
     return _engine
 
