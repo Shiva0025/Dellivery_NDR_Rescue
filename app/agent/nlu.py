@@ -63,6 +63,25 @@ def detect_language(text: str) -> str | None:
     return None
 
 
+# Everyday English words. A Hindi, Tamil or Hinglish chat switches to English only on these, outside the address:
+# "Flat 12, 3rd Cross, MG Road, 560038" or "near Apollo pharmacy" typed in Latin letters is not English.
+_EN_COMMON = frozenset("""
+    please pls plz kindly deliver delivery the a an to is are was my can could you come coming tomorrow today will
+    would should i i'm im am at on of it this that send change want need not don't dont yes yeah ok okay and or for
+    me we our your be by after before morning evening afternoon night time day when what where who how why there
+    here have has do does did get give tell call courier order address new old same correct wrong right
+""".split())
+
+
+def english_words(text: str, line1: str | None = None, landmark: str | None = None, city: str | None = None) -> int:
+    """Everyday English words in the message once the address parts read from it are taken out."""
+    rest = text
+    for part in (line1, landmark, city):
+        if part:
+            rest = re.sub(re.escape(part), " ", rest, flags=re.IGNORECASE)
+    return sum(w.lower() in _EN_COMMON for w in re.findall(r"[A-Za-z']+", rest))
+
+
 # --------------------------------------------------------------------------- lexicons
 
 _OPT_OUT_WHOLE = re.compile(

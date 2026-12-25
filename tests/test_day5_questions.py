@@ -333,3 +333,46 @@ async def test_everyday_messages_written_after_the_fixes(env, lang, reason, turn
     assert EXPECT[kind](reply), reply
     assert not re.search("didn't understand|samajh nahi|समझ नहीं|புரியவில்லை", reply), reply
     assert len(events(env, ndr)) == (1 if kind == "written" else 0)
+
+
+# --------------------------------------------------------------------------- live site, 25 Dec: the chat language holds
+
+SCRIPT = {"hi": re.compile("[\u0900-\u097F]"), "ta": re.compile("[\u0B80-\u0BFF]"),
+          "hinglish": re.compile(r"\b(hai|kar|aapki|ka|ke|kya|kijiye|bhejiye|bataiye)\b")}
+FIRST = {"hi": "पता सही नहीं है", "ta": "வணக்கம்", "hinglish": "address sahi nahi hai"}
+
+
+@pytest.mark.parametrize("lang", sorted(FIRST))
+@pytest.mark.parametrize("follow", [
+    ["Flat 12, 3rd Cross, MG Road, 560038", "ok"],
+    ["Flat 12, 3rd Cross, MG Road", "560038", "ok"],
+    ["near Apollo pharmacy", "ok"],
+    ["Flat 12, 3rd Cross, MG Road, near Apollo pharmacy, 560038", "yes"],
+])
+async def test_an_address_in_latin_letters_keeps_a_hindi_tamil_or_hinglish_chat_in_its_language(env, lang, follow):
+    """Live, 25 Dec: a Hindi chat got "To confirm the new address: ... Is that correct?" after an address in Latin
+    letters. An address, pincode, landmark or "ok" is not English; every reply stays in the customer's language."""
+    ndr, cid = await start(env, "ADDRESS_ISSUE")
+    for text in [FIRST[lang]] + follow:
+        reply = await say(env, cid, text)
+        assert SCRIPT[lang].search(reply) and "Is that correct" not in reply, (text, reply)
+    assert events(env, ndr) == ["ADDRESS_UPDATED"]
+
+
+async def test_real_english_words_still_switch_the_chat_to_english(env):
+    ndr, cid = await start(env, "ADDRESS_ISSUE")
+    await say(env, cid, "पता सही नहीं है")
+    assert "Is that correct?" in await say(env, cid, "please deliver to Flat 12, MG Road, 560038")
+
+
+@pytest.mark.parametrize("setup,text", [
+    ("tomorrow evening", "yes, call me before coming"),
+    ("kal shaam", "haan, aane se pehle call kar dena"),
+    ("कल शाम", "हाँ, आने से पहले फ़ोन कर देना"),
+    ("நாளை மாலை", "ஆமாம், வரதுக்கு முன்னாடி கால் பண்ணுங்க"),
+])
+async def test_yes_with_please_call_before_coming_books_once(env, setup, text):
+    ndr, cid = await start(env, "CUSTOMER_NOT_REACHABLE")
+    await say(env, cid, setup)
+    await say(env, cid, text)
+    assert events(env, ndr) == ["REATTEMPT_SCHEDULED"]

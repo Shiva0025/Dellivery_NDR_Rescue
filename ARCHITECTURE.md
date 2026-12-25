@@ -270,7 +270,7 @@ The original design follows. Its intent list became the template keys.
     - `unclear`, which gets a clarifying question
   - A correction while confirming goes back to `COLLECTING` with the changed field, and the agent confirms again. Nothing is written until a clean "yes".
 - **Replies come from vetted templates** for each language and brand tone, so a promise ("refund", "discount", "free delivery") is impossible by construction. There is also an output filter as a backstop on the templates and on agent-typed text, which warns the agent.
-- **Opening language:** `preferred_language` from the NDR. If it is null, use a city default (Chennai/Coimbatore → `ta`, Hindi belt → `hinglish`, others → `en`). From the first customer reply onward, mirror the language they write in.
+- **Opening language:** `preferred_language` from the NDR. If it is null, use a city default (Chennai/Coimbatore → `ta`, Hindi belt → `hinglish`, others → `en`). From the first customer reply onward, mirror the language they write in. A message with no language in it keeps the current one: an address, pincode or landmark typed in English letters ("Flat 12, 3rd Cross, MG Road, 560038") is not English, so a Hindi, Tamil or Hinglish chat switches to English only on everyday English words outside the address.
 
 ### Model and cost
 

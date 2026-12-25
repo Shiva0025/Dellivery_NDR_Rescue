@@ -42,7 +42,7 @@ from app.agent.dates import (
     today_ist,
 )
 from app.agent.llm import LLMExtractor
-from app.agent.nlu import Parse, city_for_pincode, looks_like_address, parse_message, read_street
+from app.agent.nlu import Parse, city_for_pincode, english_words, looks_like_address, parse_message, read_street
 from app.agent.writeback import WriteOutcome, perform_write
 from app.models import NDR, Conversation, LLMCall, OptOut, TimelineEvent
 from app.security import keyed_hash
@@ -331,8 +331,9 @@ class Turn:
         p = parse_message(text)
         if self.pending == "address" or (self.pending == "address_check" and not p.has_schedule):
             read_street(text, p)  # we asked for the street: "14 Brigade Road" is an answer, pincode or not
-        if p.language:
-            conv.language = p.language
+        if p.language and not (p.language == "en" and conv.language in ("hi", "ta", "hinglish")
+                               and english_words(text, p.line1, p.landmark, p.city) < 2):
+            conv.language = p.language  # an address or landmark in Latin letters keeps a Hindi/Tamil chat in it
 
         if "opt_out" in p.intents:
             await self._opt_out()
@@ -435,8 +436,8 @@ class Turn:
                 self.conv.state = "COLLECTING"
                 self.ask("choice_cod" if (self.ndr.payment_mode or "").upper() == "COD" else "choice")
                 return
-        if info and not self._actionable(p):
-            self.ask(self.pending or "choice")
+        if info and not self._actionable(p) and not (self.pending == "confirm" and p.yes and p.yes_about is None):
+            self.ask(self.pending or "choice")  # ("yes, call me before coming" at the confirmation still books)
             return
         if "complaint" in p.intents:
             # "The courier never came", "nobody called me", "आया ही नहीं": say sorry, then carry on.
