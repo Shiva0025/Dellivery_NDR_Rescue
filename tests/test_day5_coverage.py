@@ -24,7 +24,7 @@ def test_coverage_questions_are_not_a_request_to_deliver_again(text):
 
 
 @pytest.mark.parametrize("text,intents", [
-    ("where is my delivery?", {"reattempt"}),
+    ("where is my delivery?", {"where_question"}),  # not coverage: since 25 Dec it gets its own answer
     ("deliver tomorrow, same location", {"reattempt"}),
     ("do you deliver to 560038?", {"address", "reattempt"}),  # a pincode: checked like any other
     ("address sahi hai", set()),  # "the address is right" is not an address change

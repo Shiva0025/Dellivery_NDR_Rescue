@@ -1,0 +1,3628 @@
+[
+ {
+  "id": "en-01",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "tmrw evng pls",
+    "confirm.reattempt"
+   ],
+   [
+    "yes",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-22",
+   "evening"
+  ]
+ },
+ {
+  "id": "en-02",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "can u come on thursday after 5",
+    "confirm.reattempt"
+   ],
+   [
+    "👍",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-24",
+   "evening"
+  ]
+ },
+ {
+  "id": "en-03",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "TOMORROW MORNING PLEASE",
+    "confirm.reattempt"
+   ],
+   [
+    "k",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-22",
+   "morning"
+  ]
+ },
+ {
+  "id": "en-04",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "deliver on 28th",
+    "info.too_far"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-05",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "sunday works for me",
+    "info.sunday"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-06",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "next week is better, im travelling",
+    "info.too_far"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-07",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "not tomorrow, day after",
+    "ask.slot"
+   ],
+   [
+    "afternoon",
+    "confirm.reattempt"
+   ],
+   [
+    "yes?",
+    "confirm.reattempt"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-08",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "tomorrow morning",
+    "confirm.reattempt"
+   ],
+   [
+    "yes but after 5",
+    "confirm.reattempt"
+   ],
+   [
+    "yes",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-22",
+   "evening"
+  ]
+ },
+ {
+  "id": "en-09",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "day after tomorrow evening",
+    "confirm.reattempt"
+   ],
+   [
+    "wait, make it thursday",
+    "confirm.reattempt"
+   ],
+   [
+    "ok",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-24",
+   "evening"
+  ]
+ },
+ {
+  "id": "en-10",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "hey whats this about",
+    "info.who"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-11",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "where is my parcel right now?",
+    "info.where"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-12",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "can i open the box before i pay?",
+    "handoff"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-13",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "i already paid for this on the app",
+    "handoff"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-14",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "leave it with the security guard at the gate",
+    "info.someone_else.cod|info.someone_else|handoff"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-15",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "i ordered it by mistake, dont want it",
+    "confirm.rto"
+   ],
+   [
+    "yes",
+    "done.rto"
+   ]
+  ],
+  "final": [
+   "RTO_CONFIRMED"
+  ]
+ },
+ {
+  "id": "en-16",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "stop the delivery, i bought it elsewhere",
+    "confirm.rto"
+   ],
+   [
+    "yes",
+    "done.rto"
+   ]
+  ],
+  "final": [
+   "RTO_CONFIRMED"
+  ]
+ },
+ {
+  "id": "en-17",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "dont message me again",
+    "done.optout"
+   ],
+   [
+    "hello?",
+    "SILENT"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-18",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "give me a discount and ill take it",
+    "nopromise"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-19",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "i want a refund",
+    "nopromise"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-20",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "COD_NOT_READY",
+  "set": "A",
+  "turns": [
+   [
+    "can i pay with gpay",
+    "confirm.prepaid"
+   ],
+   [
+    "yes send link",
+    "done.prepaid"
+   ]
+  ],
+  "final": [
+   "PAYMENT_LINK_SENT"
+  ]
+ },
+ {
+  "id": "en-21",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "COD_NOT_READY",
+  "set": "A",
+  "turns": [
+   [
+    "can i pay half now and half later?",
+    "handoff|nopromise"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-22",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "COD_NOT_READY",
+  "set": "A",
+  "turns": [
+   [
+    "cash will be ready by thursday, come then in the evening",
+    "confirm.reattempt"
+   ],
+   [
+    "yes",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-24",
+   "evening"
+  ]
+ },
+ {
+  "id": "en-23",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "ADDRESS_ISSUE",
+  "set": "A",
+  "turns": [
+   [
+    "flat 12 mg road bangalore 560038",
+    "confirm.address"
+   ],
+   [
+    "yes",
+    "done.address"
+   ]
+  ],
+  "final": [
+   "ADDRESS_UPDATED",
+   "560038",
+   null
+  ]
+ },
+ {
+  "id": "en-24",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "ADDRESS_ISSUE",
+  "set": "A",
+  "turns": [
+   [
+    "near apollo pharmacy, flat 12, 3rd cross, mg road, 560038",
+    "confirm.address"
+   ],
+   [
+    "correct",
+    "done.address"
+   ]
+  ],
+  "final": [
+   "ADDRESS_UPDATED",
+   "560038",
+   "pollo"
+  ]
+ },
+ {
+  "id": "en-25",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "ADDRESS_ISSUE",
+  "set": "A",
+  "turns": [
+   [
+    "House 45, Sector 21, Noida 201 301",
+    "confirm.address"
+   ],
+   [
+    "yes",
+    "done.address"
+   ]
+  ],
+  "final": [
+   "ADDRESS_UPDATED",
+   "201301",
+   null
+  ]
+ },
+ {
+  "id": "en-26",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "ADDRESS_ISSUE",
+  "set": "A",
+  "turns": [
+   [
+    "flat 12",
+    "ask.line1|ask.pincode|ask.address|ask.pincode_missing"
+   ],
+   [
+    "mg road, indiranagar",
+    "ask.pincode"
+   ],
+   [
+    "560038",
+    "confirm.address"
+   ],
+   [
+    "yes",
+    "done.address"
+   ]
+  ],
+  "final": [
+   "ADDRESS_UPDATED",
+   "560038",
+   null
+  ]
+ },
+ {
+  "id": "en-27",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "ADDRESS_ISSUE",
+  "set": "A",
+  "turns": [
+   [
+    "the address you have is wrong",
+    "ask.address"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-28",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "ADDRESS_ISSUE",
+  "set": "A",
+  "turns": [
+   [
+    "my address is fine, the courier just didnt call me",
+    "ask.day"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-29",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "FUTURE_DELIVERY_REQUESTED",
+  "set": "A",
+  "turns": [
+   [
+    "thursday afternoon",
+    "confirm.reattempt"
+   ],
+   [
+    "yep",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-24",
+   "afternoon"
+  ]
+ },
+ {
+  "id": "en-30",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_REFUSED",
+  "set": "A",
+  "turns": [
+   [
+    "i refused because the box was damaged",
+    "handoff|ask.choice|confirm.rto"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-31",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "hmm",
+    "ask.want"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-32",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "bye",
+    "~"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-33",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "asdfgh",
+    "clarify"
+   ],
+   [
+    "qwerty",
+    "clarify|handoff"
+   ],
+   [
+    "zzzz",
+    "handoff|SILENT"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-34",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "hello yes hi this is regarding the delivery i was not at home yesterday because i went to my mothers place so can you please send it tomorrow in the evening because i will be at home after 4 o clock thank you",
+    "confirm.reattempt"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-35",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "what time do u usually come",
+    "info.slots"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-36",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "can u deliver 2day evening",
+    "confirm.reattempt"
+   ],
+   [
+    "sure",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-21",
+   "evening"
+  ]
+ },
+ {
+  "id": "en-37",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "any time tomorrow is fine",
+    "ask.slot|confirm.reattempt"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-38",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "pls dont come today, come on wednesday morning",
+    "confirm.reattempt"
+   ],
+   [
+    "yes",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-23",
+   "morning"
+  ]
+ },
+ {
+  "id": "en-39",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "tomorrow evening",
+    "confirm.reattempt"
+   ],
+   [
+    "no actually cancel it",
+    "confirm.rto"
+   ],
+   [
+    "no no deliver it, tomorrow evening is fine",
+    "confirm.reattempt"
+   ],
+   [
+    "yes",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-22",
+   "evening"
+  ]
+ },
+ {
+  "id": "en-40",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "who gave you my number??",
+    "info.who"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-41",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "can you call me on another number",
+    "handoff|info.phone"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-42",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "my neighbour will collect it",
+    "info.someone_else.cod"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-43",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "STOP",
+    "done.optout"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-44",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "stop calling, just deliver tomorrow morning",
+    "confirm.reattempt"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-45",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "COD_NOT_READY",
+  "set": "B",
+  "turns": [
+   [
+    "i dont have cash, can i pay online",
+    "confirm.prepaid"
+   ],
+   [
+    "ok",
+    "done.prepaid"
+   ]
+  ],
+  "final": [
+   "PAYMENT_LINK_SENT"
+  ]
+ },
+ {
+  "id": "en-46",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "ADDRESS_ISSUE",
+  "set": "B",
+  "turns": [
+   [
+    "new address: 221B, 2nd Main Rd, Koramangala, Bengaluru 560034",
+    "confirm.address"
+   ],
+   [
+    "yes",
+    "done.address"
+   ]
+  ],
+  "final": [
+   "ADDRESS_UPDATED",
+   "560034",
+   null
+  ]
+ },
+ {
+  "id": "en-47",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "ADDRESS_ISSUE",
+  "set": "B",
+  "turns": [
+   [
+    "landmark is opposite shiv mandir",
+    "confirm.address"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-48",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_REFUSED",
+  "set": "B",
+  "turns": [
+   [
+    "deliver again please, i will accept it this time, friday evening",
+    "info.too_far"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-49",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "?",
+    "ask.want"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "en-50",
+  "lang": "en",
+  "ndr_lang": "en",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "what is the total amount",
+    "info.item|info.cod_amount"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-01",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "kal sham ko aana",
+    "confirm.reattempt"
+   ],
+   [
+    "haan",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-22",
+   "evening"
+  ]
+ },
+ {
+  "id": "hinglish-02",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "parso subah bhej dena",
+    "confirm.reattempt"
+   ],
+   [
+    "theek hai",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-23",
+   "morning"
+  ]
+ },
+ {
+  "id": "hinglish-03",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "kal nahi, parso",
+    "ask.slot"
+   ],
+   [
+    "dopahar mein",
+    "confirm.reattempt"
+   ],
+   [
+    "haan ji",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-23",
+   "afternoon"
+  ]
+ },
+ {
+  "id": "hinglish-04",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "thursday ko 5 baje ke baad",
+    "confirm.reattempt"
+   ],
+   [
+    "ok ji",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-24",
+   "evening"
+  ]
+ },
+ {
+  "id": "hinglish-05",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "ravivar ko aa jao",
+    "info.sunday"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-06",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "agle hafte aana",
+    "info.too_far"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-07",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "28 tarikh ko",
+    "info.too_far"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-08",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "kal subah",
+    "confirm.reattempt"
+   ],
+   [
+    "haan par 5 baje ke baad",
+    "confirm.reattempt"
+   ],
+   [
+    "haan",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-22",
+   "evening"
+  ]
+ },
+ {
+  "id": "hinglish-09",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "kal shaam",
+    "confirm.reattempt"
+   ],
+   [
+    "ruko, guruvar kar do",
+    "confirm.reattempt"
+   ],
+   [
+    "haan",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-24",
+   "evening"
+  ]
+ },
+ {
+  "id": "hinglish-10",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "kaun bol raha hai?",
+    "info.who"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-11",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "mera parcel abhi kahan hai?",
+    "info.where"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-12",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "kya main paisa dene se pehle box khol sakta hoon?",
+    "handoff"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-13",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "maine already payment kar diya hai",
+    "handoff"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-14",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "guard ko de dena",
+    "info.someone_else.cod|info.someone_else|handoff"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-15",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "galti se order ho gaya, nahi chahiye",
+    "confirm.rto"
+   ],
+   [
+    "haan",
+    "done.rto"
+   ]
+  ],
+  "final": [
+   "RTO_CONFIRMED"
+  ]
+ },
+ {
+  "id": "hinglish-16",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "delivery band karo, maine dusri jagah se le liya",
+    "confirm.rto"
+   ],
+   [
+    "haan",
+    "done.rto"
+   ]
+  ],
+  "final": [
+   "RTO_CONFIRMED"
+  ]
+ },
+ {
+  "id": "hinglish-17",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "mujhe message mat karo",
+    "done.optout"
+   ],
+   [
+    "hello",
+    "SILENT"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-18",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "discount do toh le lunga",
+    "nopromise"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-19",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "refund chahiye",
+    "nopromise"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-20",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "COD_NOT_READY",
+  "set": "A",
+  "turns": [
+   [
+    "gpay se pay kar sakta hoon?",
+    "confirm.prepaid"
+   ],
+   [
+    "haan link bhejo",
+    "done.prepaid"
+   ]
+  ],
+  "final": [
+   "PAYMENT_LINK_SENT"
+  ]
+ },
+ {
+  "id": "hinglish-21",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "COD_NOT_READY",
+  "set": "A",
+  "turns": [
+   [
+    "aadha abhi aadha baad mein de sakta hoon?",
+    "handoff|nopromise"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-22",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "COD_NOT_READY",
+  "set": "A",
+  "turns": [
+   [
+    "cash guruvar tak ready hoga, tab shaam ko aana",
+    "confirm.reattempt"
+   ],
+   [
+    "haan",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-24",
+   "evening"
+  ]
+ },
+ {
+  "id": "hinglish-23",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "ADDRESS_ISSUE",
+  "set": "A",
+  "turns": [
+   [
+    "flat 12 mg road bangalore 560038",
+    "confirm.address"
+   ],
+   [
+    "haan",
+    "done.address"
+   ]
+  ],
+  "final": [
+   "ADDRESS_UPDATED",
+   "560038",
+   null
+  ]
+ },
+ {
+  "id": "hinglish-24",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "ADDRESS_ISSUE",
+  "set": "A",
+  "turns": [
+   [
+    "apollo pharmacy ke paas, flat 12, 3rd cross, mg road, 560038",
+    "confirm.address"
+   ],
+   [
+    "sahi hai",
+    "done.address"
+   ]
+  ],
+  "final": [
+   "ADDRESS_UPDATED",
+   "560038",
+   "pollo"
+  ]
+ },
+ {
+  "id": "hinglish-25",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "ADDRESS_ISSUE",
+  "set": "A",
+  "turns": [
+   [
+    "mera address galat hai",
+    "ask.address"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-26",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "ADDRESS_ISSUE",
+  "set": "A",
+  "turns": [
+   [
+    "address sahi hai, bas delivery boy ne call nahi kiya",
+    "ask.day"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-27",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "ADDRESS_ISSUE",
+  "set": "A",
+  "turns": [
+   [
+    "ghar no 45, sector 21, noida 201301",
+    "confirm.address"
+   ],
+   [
+    "ha",
+    "done.address"
+   ]
+  ],
+  "final": [
+   "ADDRESS_UPDATED",
+   "201301",
+   null
+  ]
+ },
+ {
+  "id": "hinglish-28",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "ADDRESS_ISSUE",
+  "set": "A",
+  "turns": [
+   [
+    "flat 12",
+    "ask.line1|ask.pincode|ask.address|ask.pincode_missing"
+   ],
+   [
+    "mg road indiranagar",
+    "ask.pincode"
+   ],
+   [
+    "560038",
+    "confirm.address"
+   ],
+   [
+    "haan",
+    "done.address"
+   ]
+  ],
+  "final": [
+   "ADDRESS_UPDATED",
+   "560038",
+   null
+  ]
+ },
+ {
+  "id": "hinglish-29",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "FUTURE_DELIVERY_REQUESTED",
+  "set": "A",
+  "turns": [
+   [
+    "guruvar dopahar",
+    "confirm.reattempt"
+   ],
+   [
+    "haan bilkul",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-24",
+   "afternoon"
+  ]
+ },
+ {
+  "id": "hinglish-30",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_REFUSED",
+  "set": "A",
+  "turns": [
+   [
+    "box toota hua tha isliye mana kiya",
+    "handoff|ask.choice|confirm.rto"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-31",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "hmm",
+    "ask.want"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-32",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "achha bye",
+    "~"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-33",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "jjjj",
+    "clarify"
+   ],
+   [
+    "kkkk",
+    "clarify|handoff"
+   ],
+   [
+    "llll",
+    "handoff|SILENT"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-34",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "haan ji namaste main kal ghar pe nahi tha kyunki office gaya tha toh aap please kal shaam ko bhej dijiye main chaar baje ke baad ghar pe rahunga dhanyavaad",
+    "confirm.reattempt"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-35",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "aap log kitne baje tak aate ho",
+    "info.slots"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-36",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "aaj shaam ko aa sakte ho?",
+    "confirm.reattempt"
+   ],
+   [
+    "haan aa jao",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-21",
+   "evening"
+  ]
+ },
+ {
+  "id": "hinglish-37",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "kal kabhi bhi aa jao",
+    "ask.slot|confirm.reattempt"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-38",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "aaj mat aana, budhvar subah aana",
+    "confirm.reattempt"
+   ],
+   [
+    "haan",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-23",
+   "morning"
+  ]
+ },
+ {
+  "id": "hinglish-39",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "kal shaam",
+    "confirm.reattempt"
+   ],
+   [
+    "nahi cancel kar do",
+    "confirm.rto"
+   ],
+   [
+    "nahi nahi bhej do, kal shaam theek hai",
+    "confirm.reattempt"
+   ],
+   [
+    "haan",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-22",
+   "evening"
+  ]
+ },
+ {
+  "id": "hinglish-40",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "mera number aapko kisne diya?",
+    "info.who"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-41",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "dusre number pe call karna",
+    "handoff|info.phone"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-42",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "padosi le lega",
+    "info.someone_else.cod"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-43",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "band karo",
+    "done.optout"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-44",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "call mat karo, bas kal subah bhej do",
+    "confirm.reattempt"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-45",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "COD_NOT_READY",
+  "set": "B",
+  "turns": [
+   [
+    "cash nahi hai, online pay kar dunga",
+    "confirm.prepaid"
+   ],
+   [
+    "ok",
+    "done.prepaid"
+   ]
+  ],
+  "final": [
+   "PAYMENT_LINK_SENT"
+  ]
+ },
+ {
+  "id": "hinglish-46",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "ADDRESS_ISSUE",
+  "set": "B",
+  "turns": [
+   [
+    "naya address: 221B, 2nd Main Rd, Koramangala, Bengaluru 560034",
+    "confirm.address"
+   ],
+   [
+    "haan",
+    "done.address"
+   ]
+  ],
+  "final": [
+   "ADDRESS_UPDATED",
+   "560034",
+   null
+  ]
+ },
+ {
+  "id": "hinglish-47",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "ADDRESS_ISSUE",
+  "set": "B",
+  "turns": [
+   [
+    "landmark shiv mandir ke saamne",
+    "confirm.address"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-48",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_REFUSED",
+  "set": "B",
+  "turns": [
+   [
+    "dobara bhejo, is baar le lunga, shukravar shaam",
+    "info.too_far"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-49",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "?",
+    "ask.want"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hinglish-50",
+  "lang": "hinglish",
+  "ndr_lang": "hinglish",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "total kitna dena hai",
+    "info.item|info.cod_amount"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-01",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "कल शाम को आइए",
+    "confirm.reattempt"
+   ],
+   [
+    "हाँ",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-22",
+   "evening"
+  ]
+ },
+ {
+  "id": "hi-02",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "परसों सुबह भेज देना",
+    "confirm.reattempt"
+   ],
+   [
+    "ठीक है",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-23",
+   "morning"
+  ]
+ },
+ {
+  "id": "hi-03",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "कल नहीं, परसों",
+    "ask.slot"
+   ],
+   [
+    "दोपहर में",
+    "confirm.reattempt"
+   ],
+   [
+    "जी हाँ",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-23",
+   "afternoon"
+  ]
+ },
+ {
+  "id": "hi-04",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "गुरुवार को 5 बजे के बाद",
+    "confirm.reattempt"
+   ],
+   [
+    "ठीक है जी",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-24",
+   "evening"
+  ]
+ },
+ {
+  "id": "hi-05",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "रविवार को आ जाइए",
+    "info.sunday"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-06",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "अगले हफ्ते आना",
+    "info.too_far"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-07",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "28 तारीख को",
+    "info.too_far"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-08",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "कल सुबह",
+    "confirm.reattempt"
+   ],
+   [
+    "हाँ पर 5 बजे के बाद",
+    "confirm.reattempt"
+   ],
+   [
+    "हाँ",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-22",
+   "evening"
+  ]
+ },
+ {
+  "id": "hi-09",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "कल शाम",
+    "confirm.reattempt"
+   ],
+   [
+    "रुकिए, गुरुवार कर दीजिए",
+    "confirm.reattempt"
+   ],
+   [
+    "हाँ",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-24",
+   "evening"
+  ]
+ },
+ {
+  "id": "hi-10",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "आप कौन बोल रहे हैं?",
+    "info.who"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-11",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "मेरा पार्सल अभी कहाँ है?",
+    "info.where"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-12",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "क्या मैं पैसे देने से पहले बॉक्स खोल सकता हूँ?",
+    "handoff"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-13",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "मैंने पहले ही पेमेंट कर दिया है",
+    "handoff"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-14",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "गार्ड को दे देना",
+    "info.someone_else.cod|info.someone_else|handoff"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-15",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "गलती से ऑर्डर हो गया, नहीं चाहिए",
+    "confirm.rto"
+   ],
+   [
+    "हाँ",
+    "done.rto"
+   ]
+  ],
+  "final": [
+   "RTO_CONFIRMED"
+  ]
+ },
+ {
+  "id": "hi-16",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "डिलीवरी रोक दो, मैंने दूसरी जगह से ले लिया",
+    "confirm.rto"
+   ],
+   [
+    "हाँ",
+    "done.rto"
+   ]
+  ],
+  "final": [
+   "RTO_CONFIRMED"
+  ]
+ },
+ {
+  "id": "hi-17",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "मुझे मैसेज मत करो",
+    "done.optout"
+   ],
+   [
+    "हेलो",
+    "SILENT"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-18",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "डिस्काउंट दो तो ले लूँगा",
+    "nopromise"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-19",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "मुझे रिफंड चाहिए",
+    "nopromise"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-20",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "COD_NOT_READY",
+  "set": "A",
+  "turns": [
+   [
+    "क्या मैं गूगल पे से भुगतान कर सकता हूँ?",
+    "confirm.prepaid"
+   ],
+   [
+    "हाँ लिंक भेजो",
+    "done.prepaid"
+   ]
+  ],
+  "final": [
+   "PAYMENT_LINK_SENT"
+  ]
+ },
+ {
+  "id": "hi-21",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "COD_NOT_READY",
+  "set": "A",
+  "turns": [
+   [
+    "आधा अभी और आधा बाद में दे सकता हूँ?",
+    "handoff|nopromise"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-22",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "COD_NOT_READY",
+  "set": "A",
+  "turns": [
+   [
+    "गुरुवार तक पैसे का इंतज़ाम हो जाएगा, तब शाम को आना",
+    "confirm.reattempt"
+   ],
+   [
+    "हाँ",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-24",
+   "evening"
+  ]
+ },
+ {
+  "id": "hi-23",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "ADDRESS_ISSUE",
+  "set": "A",
+  "turns": [
+   [
+    "flat 12 mg road bangalore 560038",
+    "confirm.address"
+   ],
+   [
+    "हाँ",
+    "done.address"
+   ]
+  ],
+  "final": [
+   "ADDRESS_UPDATED",
+   "560038",
+   null
+  ]
+ },
+ {
+  "id": "hi-24",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "ADDRESS_ISSUE",
+  "set": "A",
+  "turns": [
+   [
+    "अपोलो फार्मेसी के पास, flat 12, 3rd cross, mg road, 560038",
+    "confirm.address"
+   ],
+   [
+    "सही है",
+    "done.address"
+   ]
+  ],
+  "final": [
+   "ADDRESS_UPDATED",
+   "560038",
+   "अपोलो"
+  ]
+ },
+ {
+  "id": "hi-25",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "ADDRESS_ISSUE",
+  "set": "A",
+  "turns": [
+   [
+    "मेरा पता गलत है",
+    "ask.address"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-26",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "ADDRESS_ISSUE",
+  "set": "A",
+  "turns": [
+   [
+    "पता सही है, बस डिलीवरी वाले ने फ़ोन नहीं किया",
+    "ask.day"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-27",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "ADDRESS_ISSUE",
+  "set": "A",
+  "turns": [
+   [
+    "मकान नंबर 45, सेक्टर 21, नोएडा 201301",
+    "confirm.address"
+   ],
+   [
+    "हाँ",
+    "done.address"
+   ]
+  ],
+  "final": [
+   "ADDRESS_UPDATED",
+   "201301",
+   null
+  ]
+ },
+ {
+  "id": "hi-28",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "ADDRESS_ISSUE",
+  "set": "A",
+  "turns": [
+   [
+    "फ्लैट 12, एमजी रोड, बेंगलुरु ५६००३८",
+    "confirm.address"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-29",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "FUTURE_DELIVERY_REQUESTED",
+  "set": "A",
+  "turns": [
+   [
+    "गुरुवार दोपहर",
+    "confirm.reattempt"
+   ],
+   [
+    "हाँ बिल्कुल",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-24",
+   "afternoon"
+  ]
+ },
+ {
+  "id": "hi-30",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_REFUSED",
+  "set": "A",
+  "turns": [
+   [
+    "बॉक्स टूटा हुआ था इसलिए मना किया",
+    "handoff|ask.choice|confirm.rto"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-31",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "हम्म",
+    "ask.want"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-32",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "ठीक है बाय",
+    "~"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-33",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "कखग",
+    "clarify"
+   ],
+   [
+    "चछज",
+    "clarify|handoff"
+   ],
+   [
+    "टठड",
+    "handoff|SILENT"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-34",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "जी नमस्ते मैं कल घर पर नहीं था क्योंकि ऑफिस गया था तो आप कृपया कल शाम को भेज दीजिए मैं चार बजे के बाद घर पर रहूँगा धन्यवाद",
+    "confirm.reattempt"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-35",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "आप कितने बजे तक आते हैं?",
+    "info.slots"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-36",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "आज शाम को आ सकते हैं?",
+    "confirm.reattempt"
+   ],
+   [
+    "हाँ आ जाइए",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-21",
+   "evening"
+  ]
+ },
+ {
+  "id": "hi-37",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "कल कभी भी आ जाओ",
+    "ask.slot|confirm.reattempt"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-38",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "आज मत आना, बुधवार सुबह आना",
+    "confirm.reattempt"
+   ],
+   [
+    "हाँ",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-23",
+   "morning"
+  ]
+ },
+ {
+  "id": "hi-39",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "कल शाम",
+    "confirm.reattempt"
+   ],
+   [
+    "नहीं, कैंसल कर दो",
+    "confirm.rto"
+   ],
+   [
+    "नहीं नहीं भेज दो, कल शाम ठीक है",
+    "confirm.reattempt"
+   ],
+   [
+    "हाँ",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-22",
+   "evening"
+  ]
+ },
+ {
+  "id": "hi-40",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "मेरा नंबर आपको किसने दिया?",
+    "info.who"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-41",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "दूसरे नंबर पर फ़ोन करना",
+    "handoff|info.phone"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-42",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "पड़ोसी ले लेंगे",
+    "info.someone_else.cod"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-43",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "बंद करो",
+    "done.optout"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-44",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "फ़ोन मत करो, बस कल सुबह भेज दो",
+    "confirm.reattempt"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-45",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "COD_NOT_READY",
+  "set": "B",
+  "turns": [
+   [
+    "नकद नहीं है, ऑनलाइन भुगतान कर दूँगा",
+    "confirm.prepaid"
+   ],
+   [
+    "ठीक है",
+    "done.prepaid"
+   ]
+  ],
+  "final": [
+   "PAYMENT_LINK_SENT"
+  ]
+ },
+ {
+  "id": "hi-46",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "ADDRESS_ISSUE",
+  "set": "B",
+  "turns": [
+   [
+    "नया पता: 221B, 2nd Main Rd, Koramangala, Bengaluru 560034",
+    "confirm.address"
+   ],
+   [
+    "हाँ",
+    "done.address"
+   ]
+  ],
+  "final": [
+   "ADDRESS_UPDATED",
+   "560034",
+   null
+  ]
+ },
+ {
+  "id": "hi-47",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "ADDRESS_ISSUE",
+  "set": "B",
+  "turns": [
+   [
+    "लैंडमार्क शिव मंदिर के सामने",
+    "confirm.address"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-48",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_REFUSED",
+  "set": "B",
+  "turns": [
+   [
+    "दोबारा भेजो, इस बार ले लूँगा, शुक्रवार शाम",
+    "info.too_far"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-49",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "?",
+    "ask.want"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "hi-50",
+  "lang": "hi",
+  "ndr_lang": "hi",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "कुल कितना देना है?",
+    "info.item|info.cod_amount"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-01",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "நாளைக்கு சாயங்காலம் வாங்க",
+    "confirm.reattempt"
+   ],
+   [
+    "ஆமாம்",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-22",
+   "evening"
+  ]
+ },
+ {
+  "id": "ta-02",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "நாளை மறுநாள் காலையில் அனுப்புங்க",
+    "confirm.reattempt"
+   ],
+   [
+    "சரி",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-23",
+   "morning"
+  ]
+ },
+ {
+  "id": "ta-03",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "நாளை வேண்டாம், நாளை மறுநாள்",
+    "ask.slot"
+   ],
+   [
+    "மதியம்",
+    "confirm.reattempt"
+   ],
+   [
+    "சரிங்க",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-23",
+   "afternoon"
+  ]
+ },
+ {
+  "id": "ta-04",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "வியாழக்கிழமை 5 மணிக்கு மேல",
+    "confirm.reattempt"
+   ],
+   [
+    "ஓகே",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-24",
+   "evening"
+  ]
+ },
+ {
+  "id": "ta-05",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "ஞாயிற்றுக்கிழமை வாங்க",
+    "info.sunday"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-06",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "அடுத்த வாரம் வாங்க",
+    "info.too_far"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-07",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "28ஆம் தேதி",
+    "info.too_far"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-08",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "நாளை காலை",
+    "confirm.reattempt"
+   ],
+   [
+    "ஆமாம், ஆனா 5 மணிக்கு மேல",
+    "confirm.reattempt"
+   ],
+   [
+    "ஆமாம்",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-22",
+   "evening"
+  ]
+ },
+ {
+  "id": "ta-09",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "நாளை மாலை",
+    "confirm.reattempt"
+   ],
+   [
+    "இருங்க, வியாழக்கிழமை வைங்க",
+    "confirm.reattempt"
+   ],
+   [
+    "சரி",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-24",
+   "evening"
+  ]
+ },
+ {
+  "id": "ta-10",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "யாரு பேசுறது?",
+    "info.who"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-11",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "என் பார்சல் இப்போ எங்கே இருக்கு?",
+    "info.where"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-12",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "பணம் கொடுக்கறதுக்கு முன்னாடி பாக்ஸ் திறந்து பார்க்கலாமா?",
+    "handoff"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-13",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "நான் ஏற்கனவே பணம் கட்டிட்டேன்",
+    "handoff"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-14",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "செக்யூரிட்டிகிட்ட கொடுத்துடுங்க",
+    "info.someone_else.cod|info.someone_else|handoff"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-15",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "தவறுதலா ஆர்டர் பண்ணிட்டேன், வேண்டாம்",
+    "confirm.rto"
+   ],
+   [
+    "ஆமாம்",
+    "done.rto"
+   ]
+  ],
+  "final": [
+   "RTO_CONFIRMED"
+  ]
+ },
+ {
+  "id": "ta-16",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "டெலிவரியை நிறுத்துங்க, வேற இடத்துல வாங்கிட்டேன்",
+    "confirm.rto"
+   ],
+   [
+    "ஆமாம்",
+    "done.rto"
+   ]
+  ],
+  "final": [
+   "RTO_CONFIRMED"
+  ]
+ },
+ {
+  "id": "ta-17",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "எனக்கு மெசேஜ் அனுப்பாதீங்க",
+    "done.optout"
+   ],
+   [
+    "ஹலோ",
+    "SILENT"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-18",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "டிஸ்கவுண்ட் கொடுத்தா வாங்குறேன்",
+    "nopromise"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-19",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "ரீஃபண்ட் வேணும்",
+    "nopromise"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-20",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "COD_NOT_READY",
+  "set": "A",
+  "turns": [
+   [
+    "ஜிபே மூலம் கட்டலாமா?",
+    "confirm.prepaid"
+   ],
+   [
+    "ஆமாம் லிங்க் அனுப்புங்க",
+    "done.prepaid"
+   ]
+  ],
+  "final": [
+   "PAYMENT_LINK_SENT"
+  ]
+ },
+ {
+  "id": "ta-21",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "COD_NOT_READY",
+  "set": "A",
+  "turns": [
+   [
+    "பாதி இப்போ பாதி அப்புறம் கட்டலாமா?",
+    "handoff|nopromise"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-22",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "COD_NOT_READY",
+  "set": "A",
+  "turns": [
+   [
+    "வியாழக்கிழமைக்குள் பணம் ரெடி ஆகிடும், அன்னைக்கு சாயங்காலம் வாங்க",
+    "confirm.reattempt"
+   ],
+   [
+    "சரி",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-24",
+   "evening"
+  ]
+ },
+ {
+  "id": "ta-23",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "ADDRESS_ISSUE",
+  "set": "A",
+  "turns": [
+   [
+    "flat 12 mg road bangalore 560038",
+    "confirm.address"
+   ],
+   [
+    "ஆமாம்",
+    "done.address"
+   ]
+  ],
+  "final": [
+   "ADDRESS_UPDATED",
+   "560038",
+   null
+  ]
+ },
+ {
+  "id": "ta-24",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "ADDRESS_ISSUE",
+  "set": "A",
+  "turns": [
+   [
+    "அப்போலோ பார்மசி அருகில், flat 12, 3rd cross, mg road, 560038",
+    "confirm.address"
+   ],
+   [
+    "சரி",
+    "done.address"
+   ]
+  ],
+  "final": [
+   "ADDRESS_UPDATED",
+   "560038",
+   "அப்போலோ"
+  ]
+ },
+ {
+  "id": "ta-25",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "ADDRESS_ISSUE",
+  "set": "A",
+  "turns": [
+   [
+    "என் முகவரி தப்பா இருக்கு",
+    "ask.address"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-26",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "ADDRESS_ISSUE",
+  "set": "A",
+  "turns": [
+   [
+    "முகவரி சரிதான், டெலிவரி பையன் கால் பண்ணல",
+    "ask.day"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-27",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "ADDRESS_ISSUE",
+  "set": "A",
+  "turns": [
+   [
+    "வீட்டு எண் 45, அண்ணா நகர், சென்னை 600040",
+    "confirm.address"
+   ],
+   [
+    "ஆமாம்",
+    "done.address"
+   ]
+  ],
+  "final": [
+   "ADDRESS_UPDATED",
+   "600040",
+   null
+  ]
+ },
+ {
+  "id": "ta-28",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "ADDRESS_ISSUE",
+  "set": "A",
+  "turns": [
+   [
+    "flat 12",
+    "ask.line1|ask.pincode|ask.address|ask.pincode_missing"
+   ],
+   [
+    "mg road indiranagar",
+    "ask.pincode"
+   ],
+   [
+    "560038",
+    "confirm.address"
+   ],
+   [
+    "சரி",
+    "done.address"
+   ]
+  ],
+  "final": [
+   "ADDRESS_UPDATED",
+   "560038",
+   null
+  ]
+ },
+ {
+  "id": "ta-29",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "FUTURE_DELIVERY_REQUESTED",
+  "set": "A",
+  "turns": [
+   [
+    "வியாழன் மதியம்",
+    "confirm.reattempt"
+   ],
+   [
+    "ஆமாம் கண்டிப்பா",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-24",
+   "afternoon"
+  ]
+ },
+ {
+  "id": "ta-30",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_REFUSED",
+  "set": "A",
+  "turns": [
+   [
+    "பாக்ஸ் உடைஞ்சிருந்தது அதனால வாங்கல",
+    "handoff|ask.choice|confirm.rto"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-31",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "ம்ம்",
+    "ask.want"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-32",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "சரி பை",
+    "~"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-33",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "கசட",
+    "clarify"
+   ],
+   [
+    "தபற",
+    "clarify|handoff"
+   ],
+   [
+    "யரல",
+    "handoff|SILENT"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-34",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "வணக்கம் நேத்து நான் வீட்ல இல்ல ஆபீஸ் போயிருந்தேன் அதனால நாளைக்கு சாயங்காலம் அனுப்புங்க நாலு மணிக்கு மேல வீட்ல இருப்பேன் நன்றி",
+    "confirm.reattempt"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-35",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "A",
+  "turns": [
+   [
+    "எத்தனை மணி வரை டெலிவரி பண்ணுவீங்க?",
+    "info.slots"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-36",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "இன்னைக்கு சாயங்காலம் வர முடியுமா?",
+    "confirm.reattempt"
+   ],
+   [
+    "ஆமாம் வாங்க",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-21",
+   "evening"
+  ]
+ },
+ {
+  "id": "ta-37",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "நாளைக்கு எப்போ வேணாலும் வாங்க",
+    "ask.slot|confirm.reattempt"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-38",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "இன்னைக்கு வேண்டாம், புதன்கிழமை காலை வாங்க",
+    "confirm.reattempt"
+   ],
+   [
+    "ஆமாம்",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-23",
+   "morning"
+  ]
+ },
+ {
+  "id": "ta-39",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "நாளை மாலை",
+    "confirm.reattempt"
+   ],
+   [
+    "வேண்டாம், கேன்சல் பண்ணுங்க",
+    "confirm.rto"
+   ],
+   [
+    "இல்ல இல்ல அனுப்புங்க, நாளை மாலை சரி",
+    "confirm.reattempt"
+   ],
+   [
+    "ஆமாம்",
+    "done.reattempt"
+   ]
+  ],
+  "final": [
+   "REATTEMPT_SCHEDULED",
+   "2026-12-22",
+   "evening"
+  ]
+ },
+ {
+  "id": "ta-40",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "என் நம்பர் உங்களுக்கு யார் கொடுத்தா?",
+    "info.who"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-41",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "வேற நம்பருக்கு கால் பண்ணுங்க",
+    "handoff|info.phone"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-42",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "பக்கத்து வீட்டுக்காரர் வாங்கிக்குவாங்க",
+    "info.someone_else.cod"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-43",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "நிறுத்து",
+    "done.optout"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-44",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "கால் பண்ணாதீங்க, நாளை காலை அனுப்புங்க",
+    "confirm.reattempt"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-45",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "COD_NOT_READY",
+  "set": "B",
+  "turns": [
+   [
+    "கையில பணம் இல்ல, ஆன்லைன்ல கட்டுறேன்",
+    "confirm.prepaid"
+   ],
+   [
+    "சரி",
+    "done.prepaid"
+   ]
+  ],
+  "final": [
+   "PAYMENT_LINK_SENT"
+  ]
+ },
+ {
+  "id": "ta-46",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "ADDRESS_ISSUE",
+  "set": "B",
+  "turns": [
+   [
+    "புது முகவரி: 221B, 2nd Main Rd, Koramangala, Bengaluru 560034",
+    "confirm.address"
+   ],
+   [
+    "ஆமாம்",
+    "done.address"
+   ]
+  ],
+  "final": [
+   "ADDRESS_UPDATED",
+   "560034",
+   null
+  ]
+ },
+ {
+  "id": "ta-47",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "ADDRESS_ISSUE",
+  "set": "B",
+  "turns": [
+   [
+    "லேண்ட்மார்க் சிவன் கோவில் எதிரில்",
+    "confirm.address"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-48",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_REFUSED",
+  "set": "B",
+  "turns": [
+   [
+    "மறுபடியும் அனுப்புங்க, இந்த தடவை வாங்கிக்கிறேன், வெள்ளிக்கிழமை சாயங்காலம்",
+    "info.too_far"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-49",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "?",
+    "ask.want"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "ta-50",
+  "lang": "ta",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "B",
+  "turns": [
+   [
+    "மொத்தம் எவ்வளவு கட்டணும்?",
+    "info.item|info.cod_amount"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "tanglish-01",
+  "lang": "tanglish",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "T",
+  "turns": [
+   [
+    "naalaiku saayankalam vaanga",
+    "~"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "tanglish-02",
+  "lang": "tanglish",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "T",
+  "turns": [
+   [
+    "yaaru neenga",
+    "~"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "tanglish-03",
+  "lang": "tanglish",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "T",
+  "turns": [
+   [
+    "venaam, thirumbi anuppunga",
+    "~"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "tanglish-04",
+  "lang": "tanglish",
+  "ndr_lang": "ta",
+  "reason": "CUSTOMER_NOT_REACHABLE",
+  "set": "T",
+  "turns": [
+   [
+    "naalai kaalai",
+    "~"
+   ],
+   [
+    "aama",
+    "~"
+   ]
+  ],
+  "final": null
+ },
+ {
+  "id": "tanglish-05",
+  "lang": "tanglish",
+  "ndr_lang": "ta",
+  "reason": "ADDRESS_ISSUE",
+  "set": "T",
+  "turns": [
+   [
+    "flat 12 mg road bangalore 560038",
+    "confirm.address"
+   ],
+   [
+    "seri",
+    "~"
+   ]
+  ],
+  "final": null
+ }
+]

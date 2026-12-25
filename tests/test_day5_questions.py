@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from app.agent.nlu import parse_message
+from app.security import chat_token
 from tests.test_day5_brands import NO_RTO, set_rules, webchat
 from tests.test_day5_brands import env as env  # noqa: F401  (fixture)
 from tests.test_day5_brands import say as chat_say
@@ -204,11 +205,19 @@ async def test_a_landmark_alone_updates_the_address_on_file_after_a_yes(env):
 async def test_the_first_unclear_reply_says_what_the_bot_can_do_within_the_brand_rules(env):
     await set_rules(env, actions=NO_RTO)
     _, cid, _ = await webchat(env)
-    reply = await chat_say(env, cid, "hmm")
+    reply = await chat_say(env, cid, "asdfgh")
     assert "didn't understand" in reply and "I can help with" in reply
     assert "returning the order" not in reply and "talking to a person" in reply
-    reply = await chat_say(env, cid, "?")
+    reply = await chat_say(env, cid, "qwerty")
     assert "didn't understand" in reply and "I can help with" not in reply  # once is enough
+
+
+@pytest.mark.parametrize("text", ["hmm", "?", "hmmm", "हम्म", "ம்ம்", "..."])
+async def test_hmm_or_a_question_mark_repeats_the_question_without_didnt_understand(env, text):
+    ndr, cid = await start(env)
+    reply = await say(env, cid, text)
+    assert "didn't understand" not in reply and "samajh nahi" not in reply and "?" in reply, reply
+    assert events(env, ndr) == []
 
 
 # --------------------------------------------------------------------------- the same in Hinglish, Hindi and Tamil
@@ -311,26 +320,32 @@ async def test_questions_after_a_booking_are_answered_not_sent_to_ops_as_a_chang
 # --------------------------------------------------------------------------- 40 messages written after the fixes
 
 EVERYDAY = json.loads(Path("eval/everyday_questions_25dec.json").read_text())
-EXPECT = {
-    "who": lambda r: "Plum" in r and re.search("support|सपोर्ट|உதவி மையம்", r),
-    "confirm": lambda r: re.search(r"Is that correct\?|Kya yeh sahi hai\?|क्या यह सही है\?|இது சரியா\?", r),
-    "address_shown": lambda r: "Test Street" in r,
-    "nowrite": lambda r: "?" in r,
-    "sorry": lambda r: re.search("Sorry about|maafi chahte|माफ़ी चाहते|தவறியதற்கு மன்னிக்கவும்", r),
-    "item": lambda r: "Kurta" in r,
-    "slots": lambda r: re.search("4pm–7pm|4–7 baje|4–7 बजे|4–7 மணி", r),
-    "rto": lambda r: re.search("return|wapas|वापस|திருப்பி", r),
-    "written": lambda r: True,
-}
+# The reply each case must give (template key), checked strictly: the key is said, and every reply of the turn is
+# in the customer's language. The loose text checks used before let three misses through (re-scored 25 Dec: 27/40).
+EXPECT = {"who": "info.who", "confirm": "confirm.", "address_shown": "info.address_on_file", "nowrite": "confirm.",
+          "sorry": "info.sorry_missed", "item": "info.item", "slots": "info.slots", "rto": "confirm.rto",
+          "written": "done.reattempt"}
 
 
 @pytest.mark.parametrize("lang,reason,turns,kind", EVERYDAY, ids=[f"{c[0]}-{c[3]}-{i}" for i, c in enumerate(EVERYDAY)])
-async def test_everyday_messages_written_after_the_fixes(env, lang, reason, turns, kind):
-    """Run once before the fixes that followed them: 30/40 (en 8, hinglish 9, hi 7, ta 6), no early write."""
+async def test_everyday_messages_written_after_the_fixes(env, monkeypatch, lang, reason, turns, kind):
+    """Run once before the fixes that followed them: 30/40 by the loose check of the time, 27/40 strict.
+    Every chat opens in English (Delhi, no preferred language), so the other languages also test the switch."""
+    from app.agent import engine as eng
+    said: list[tuple[str, str]] = []
+    orig = eng.Turn.say
+
+    def record(self, key, **params):
+        said.append((key, self.lang))
+        return orig(self, key, **params)
+
+    monkeypatch.setattr(eng.Turn, "say", record)
     ndr, cid = await start(env, reason)
     for text in turns:
+        said.clear()
         reply = await say(env, cid, text)
-    assert EXPECT[kind](reply), reply
+        assert {lg for _, lg in said} == {lang}, f"{text!r} answered in {said}: {reply}"
+    assert any(k.startswith(EXPECT[kind]) for k, _ in said), f"wanted {EXPECT[kind]}, said {said}: {reply}"
     assert not re.search("didn't understand|samajh nahi|समझ नहीं|புரியவில்லை", reply), reply
     assert len(events(env, ndr)) == (1 if kind == "written" else 0)
 
@@ -376,3 +391,253 @@ async def test_yes_with_please_call_before_coming_books_once(env, setup, text):
     await say(env, cid, setup)
     await say(env, cid, text)
     assert events(env, ndr) == ["REATTEMPT_SCHEDULED"]
+
+
+@pytest.mark.parametrize("text,lang,kept", [
+    ("landmark shiv mandir ke saamne", None, "shiv mandir ke saamne"),
+    ("लैंडमार्क शिव मंदिर के सामने", "hi", "शिव मंदिर के सामने"),
+    ("லேண்ட்மார்க் சிவன் கோவில் எதிரில்", "ta", "சிவன் கோவில் எதிரில்"),
+])
+async def test_opposite_in_a_landmark_is_not_turned_into_near(env, text, lang, kept):
+    """25 Dec: "शिव मंदिर के सामने" (opposite the temple) was confirmed as "near the temple"."""
+    ndr, cid = await start(env, "ADDRESS_ISSUE", language=lang)
+    reply = await say(env, cid, text)
+    assert kept in reply and "के पास" not in reply and "அருகில்" not in reply and "ke paas" not in reply, reply
+    await say(env, cid, "ok")
+    assert kept in env.fake.shipments[ndr["awb"]]["address"]["landmark"]
+
+
+@pytest.mark.parametrize("text", ["हेलो", "ஹலோ", "hello"])
+async def test_hello_in_any_script_is_a_greeting(env, text):
+    ndr, cid = await start(env)
+    reply = await say(env, cid, text)
+    assert "didn't understand" not in reply and "समझ नहीं" not in reply and "புரியவில்லை" not in reply, reply
+
+
+async def test_yes_sent_twice_at_once_on_the_web_chat_books_once(env):
+    """A double tap on the chat page: two "yes" requests at the same moment still make one TMS write."""
+    import asyncio
+
+    ndr, cid, _ = await webchat(env)
+    token = chat_token(env.services.settings.session_secret, cid)
+    url = f"/api/chat/{token}/messages"
+    assert (await env.http.post(url, json={"text": "tomorrow evening"})).status_code == 200
+    first, second = await asyncio.gather(env.http.post(url, json={"text": "yes"}),
+                                         env.http.post(url, json={"text": "yes"}))
+    assert first.status_code == 200 and second.status_code == 200
+    assert events(env, ndr) == ["REATTEMPT_SCHEDULED"]
+    # a refresh of the page mid-chat: the transcript comes back and the chat carries on
+    page = (await env.http.get(f"/api/chat/{token}")).json()
+    assert page["state"] == "RESOLVED" and any("Done!" in m["text"] for m in page["messages"])
+    later = await env.http.post(url, json={"text": "when will it come?"})
+    again = " ".join(m["text"] for m in later.json()["messages"])
+    assert "Tue 22 Dec" in again and "didn't understand" not in again, again
+    assert events(env, ndr) == ["REATTEMPT_SCHEDULED"]
+
+
+@pytest.mark.parametrize("text,day", [
+    ("koi aaya hi nahi kal", None), ("kal koi nahi aaya", None), ("कल कोई नहीं आया", None),
+    ("kal shaam ko koi nahi aaya", None), ("kal raat koi nahi aaya", None), ("कल शाम को कोई नहीं आया", None),
+    ("मैं कल घर पर नहीं था", None), ("delivery boy kal aaya tha par main nahi tha", None),
+    ("kal shaam ko aana", 1), ("kal aaya tha, kal phir aana", 1),
+    ("main kal ghar pe nahi tha, kal shaam ko bhej dena", 1),
+    ("kal tak cash ho jayega", 1), ("कल शाम को आइए", 1), ("kal", 1), ("kal nahi, parso", 2),
+    ("Main ghar pe nahi tha, kal dopahar theek hai", 1), ("main ghar pe nahi tha kal shaam chalega", 1),
+    ("कल कोई नहीं आया, कल शाम ठीक है", 1),
+])
+def test_kal_with_a_past_verb_is_yesterday_not_a_delivery_day(text, day):
+    """25 Dec, strict re-score: "koi aaya hi nahi kal" (nobody came yesterday) was read as "tomorrow"."""
+    p = parse_message(text)
+    assert p.day_offset == day
+    if day is None:
+        assert p.slot is None  # yesterday's "shaam" is not the time for the new delivery
+
+
+def test_yesterday_clause_does_not_lend_its_time_to_the_new_day():
+    p = parse_message("kal shaam ko koi nahi aaya, parso subah aa jao")
+    assert (p.day_offset, p.slot) == (2, "morning")
+
+
+async def test_nobody_came_yesterday_gets_an_apology_and_the_day_question(env):
+    ndr, cid = await start(env, language="hinglish")
+    reply = await say(env, cid, "koi aaya hi nahi kal")
+    assert "maafi" in reply and "kaunsa din" in reply and "Mangalvaar 22 Dec) kis time" not in reply, reply
+    assert events(env, ndr) == []
+
+
+@pytest.mark.parametrize("text,day_word", [
+    ("hold my order till thursday", "Thu 24 Dec"), ("please hold the delivery, I'm away till wednesday", "Wed 23 Dec"),
+    ("delivery rok do guruvar tak", "Guruvaar 24 Dec"), ("डिलीवरी रोक दो गुरुवार तक", "24"),
+    ("hold the delivery", "Which day"),
+])
+@pytest.mark.parametrize("before", [[], ["tomorrow evening"]])
+async def test_hold_or_stop_until_a_day_means_wait_not_return(env, text, day_word, before):
+    """Advisor review, 25 Dec: "hold my order till thursday" was offered a return."""
+    ndr, cid = await start(env)
+    for b in before:
+        await say(env, cid, b)
+    reply = await say(env, cid, text)
+    assert "return" not in reply and "वापस" not in reply, reply
+    assert day_word in reply or (before and day_word == "Which day"), reply
+    assert events(env, ndr) == []
+
+
+async def test_bare_stop_the_delivery_still_asks_to_confirm_a_return(env):
+    ndr, cid = await start(env, language="hinglish")
+    assert "wapas bhej" in await say(env, cid, "delivery rok do")
+    assert events(env, ndr) == []
+
+
+# --------------------------------------------------------------------------- 25 Dec evening: mid-chat fixes
+
+WANT_Q = re.compile(r"still want this order|abhi bhi chahiye|अभी भी चाहिए|இன்னும் உங்களுக்கு வேண்டுமா")
+DAY_Q = re.compile(r"Which day suits you|kaunsa din|कौन-सा दिन|எந்த நாள்")
+
+
+@pytest.mark.parametrize("lang,before,text", [
+    (None, [], "cancel the delivery tomorrow"), (None, ["tomorrow evening"], "cancel the delivery tomorrow"),
+    (None, ["tomorrow evening"], "cancel tomorrow's delivery"),
+    ("hinglish", [], "kal ki delivery cancel kar do"), ("hinglish", ["kal shaam"], "kal ki delivery cancel kar do"),
+    ("hi", ["कल शाम"], "कल की डिलीवरी रद्द कर दो"), ("ta", ["நாளை மாலை"], "நாளை டெலிவரி கேன்சல் பண்ணுங்க"),
+])
+async def test_cancel_with_a_day_books_nothing_and_asks_if_they_still_want_it(env, lang, before, text):
+    """Live bug found 25 Dec: "kal ki delivery cancel kar do" at "kal shaam, sahi hai?" BOOKED (its "kar do")."""
+    ndr, cid = await start(env, language=lang)
+    for b in before:
+        await say(env, cid, b)
+    reply = await say(env, cid, text)
+    assert WANT_Q.search(reply), reply
+    assert events(env, ndr) == []
+
+
+async def test_yes_cancel_it_still_confirms_a_return(env):
+    ndr, cid = await start(env)
+    await say(env, cid, "I already bought it elsewhere, cancel the order")
+    await say(env, cid, "Yes, cancel it")
+    assert events(env, ndr) == ["RTO_CONFIRMED"]
+
+
+async def test_hold_the_delivery_at_a_date_confirmation_asks_for_another_day(env):
+    ndr, cid = await start(env)
+    await say(env, cid, "tomorrow evening")
+    assert DAY_Q.search(await say(env, cid, "hold the delivery"))
+    assert events(env, ndr) == []
+
+
+@pytest.mark.parametrize("text,kept", [
+    ("Flat 5, Budhwar Peth, Pune 411002", "Flat 5, Budhwar Peth, Pune - 411002"),
+    ("Shop 3, Shukrawar Peth, Pune 411002", "Shop 3, Shukrawar Peth, Pune - 411002"),
+    ("House 9, Naya Nagar, Mira Road 401107", "House 9, Naya Nagar"),
+])
+async def test_weekday_and_naya_place_names_stay_in_the_address_and_in_english(env, text, kept):
+    ndr, cid = await start(env, "ADDRESS_ISSUE", language="en")
+    reply = await say(env, cid, text)
+    assert reply.startswith("To confirm the new address:") and kept in reply, reply
+
+
+@pytest.mark.parametrize("lang,before,text,word", [
+    (None, ["tomorrow evening"], "landmark is behind the petrol pump", "behind the petrol pump"),
+    ("hinglish", ["kal shaam"], "landmark: sabzi mandi ke peeche", "sabzi mandi ke peeche"),
+    (None, ["I will pay online"], "near the big water tank", "water tank"),
+])
+async def test_a_landmark_while_something_else_is_confirmed_is_confirmed_as_an_address(env, lang, before, text, word):
+    """It got "didn't understand"; a whole new address at that point was already confirmed as an address."""
+    ndr, cid = await start(env, "COD_NOT_READY" if "online" in before[0] else "CUSTOMER_NOT_REACHABLE", language=lang)
+    for b in before:
+        await say(env, cid, b)
+    reply = await say(env, cid, text)
+    assert "1, Test Street" in reply and word in reply, reply
+    await say(env, cid, "yes" if lang is None else "haan")
+    assert events(env, ndr) == ["ADDRESS_UPDATED"]
+
+
+@pytest.mark.parametrize("lang,day,text", [
+    (None, "thursday", "any time"), (None, "thursday", "whenever, i'm home all day"),
+    ("hinglish", "guruvar", "kabhi bhi"), ("hi", "गुरुवार", "कभी भी"), ("ta", "வியாழன்", "எப்ப வேணாலும்"),
+])
+async def test_any_time_gets_the_first_open_window_proposed(env, lang, day, text):
+    ndr, cid = await start(env, language=lang)
+    await say(env, cid, day)
+    reply = await say(env, cid, text)
+    assert re.search(r"9am–12pm|9 se 12|9 से 12|9 முதல் 12", reply), reply
+    await say(env, cid, "ok")
+    assert env.fake.shipments[ndr["awb"]]["next_attempt"] == {"date": "2026-12-24", "slot": "morning"}
+
+
+@pytest.mark.parametrize("lang,before,text", [
+    (None, [], "not tomorrow"), ("hinglish", [], "kal nahi"), ("hi", [], "कल नहीं"),
+    ("ta", [], "நாளை வேண்டாம்"), ("ta", [], "naalaiku venaam"), ("hinglish", ["kal shaam"], "kal nahi"),
+    (None, ["tomorrow evening"], "not tomorrow"),
+])
+async def test_a_refused_day_alone_asks_for_another_day_not_a_return(env, lang, before, text):
+    """"kal nahi" (not tomorrow) alone was offered a return; "not tomorrow" got "didn't understand"."""
+    ndr, cid = await start(env, language=lang)
+    for b in before:
+        await say(env, cid, b)
+    reply = await say(env, cid, text)
+    assert DAY_Q.search(reply) and not re.search("return|wapas|वापस|திருப்பி", reply), reply
+    assert events(env, ndr) == []
+
+
+@pytest.mark.parametrize("text,intent", [
+    ("neenga yaaru?", "who_question"), ("yaaru neenga", "who_question"), ("parcel enga irukku?", "where_question"),
+    ("enaku venaam, thirupi anupunga", "rto"), ("venaam, thirumbi anuppunga", "rto"),
+    ("kaasu illa, online la kattalaama?", "prepaid"), ("cash illa", "no_cash"),
+])
+def test_tamil_in_english_letters_everyday_words(text, intent):
+    assert intent in parse_message(text).intents
+
+
+def test_tanglish_not_tomorrow_is_a_refused_day_not_a_return():
+    p = parse_message("naalaiku venaam")
+    assert p.refused_day and "rto" not in p.intents
+
+
+# --------------------------------------------------------------------------- advisor review of the mid-chat round
+
+@pytest.mark.parametrize("lang,text,shown", [
+    (None, "cancel tomorrow, come thursday evening instead", "Thu 24 Dec, evening"),
+    ("hinglish", "aaj ki delivery cancel karo, kal shaam bhej do", "kal (Mangalvaar 22 Dec), shaam"),
+])
+@pytest.mark.parametrize("before", [[], ["tomorrow evening"]])
+async def test_cancel_with_a_new_day_confirms_the_new_day(env, lang, text, shown, before):
+    ndr, cid = await start(env, language=lang)
+    for b in before:
+        await say(env, cid, b)
+    assert shown in await say(env, cid, text)
+    assert events(env, ndr) == []
+
+
+@pytest.mark.parametrize("lang,text,word", [
+    (None, "not today, can I pay online?", "online payment"),
+    ("hinglish", "kal nahi, address change karna hai", "poora address"),
+])
+async def test_a_refused_day_beside_another_request_follows_the_request(env, lang, text, word):
+    ndr, cid = await start(env, language=lang)
+    assert word in await say(env, cid, text)
+
+
+@pytest.mark.parametrize("lang,text", [
+    (None, "don't come tomorrow"), ("hinglish", "kal mat aana"), ("hi", "कल मत आना"), ("ta", "நாளைக்கு வராதீங்க"),
+])
+@pytest.mark.parametrize("confirming", [False, True])
+async def test_dont_come_tomorrow_never_keeps_tomorrow(env, lang, text, confirming):
+    ndr, cid = await start(env, language=lang)
+    if confirming:
+        await say(env, cid, {None: "tomorrow evening", "hinglish": "kal shaam", "hi": "कल शाम", "ta": "நாளை மாலை"}[lang])
+    assert DAY_Q.search(await say(env, cid, text))
+    await say(env, cid, "ok")
+    assert events(env, ndr) == []
+
+
+@pytest.mark.parametrize("text", ["மாலை வேண்டாம், காலை வாங்க", "வியாழன் வேண்டாம், புதன் வாங்க", "evening venaam, morning vaanga"])
+async def test_a_refused_time_or_day_in_tamil_is_not_a_return(env, text):
+    ndr, cid = await start(env, language="ta")
+    reply = await say(env, cid, text)
+    assert "திருப்பி" not in reply and "return" not in reply, reply
+
+
+@pytest.mark.parametrize("text", ["mera parcel kis ke paas hai", "paise bhai ke paas hai"])
+async def test_who_has_it_or_the_money_is_not_a_landmark(env, text):
+    ndr, cid = await start(env, language="hinglish")
+    assert "Test Street" not in await say(env, cid, text)

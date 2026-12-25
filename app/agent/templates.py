@@ -205,6 +205,25 @@ T: dict[str, dict[str, str]] = {
         "hi": "कृपया ध्यान रखिए कि पते पर कोई इसे लेने और ₹{amount} देने के लिए मौजूद हो।",
         "ta": "இதைப் பெற்று ₹{amount} செலுத்த முகவரியில் யாராவது இருப்பதை உறுதிசெய்யுங்கள்.",
     },
+    "info.where": {
+        "en": "After the missed delivery, your order is back with our courier, waiting for a new delivery date.",
+        "hinglish": "Delivery miss hone ke baad aapka order hamare courier ke paas hai, nayi delivery date ka "
+                    "intezaar kar raha hai.",
+        "hi": "डिलीवरी न हो पाने के बाद आपका ऑर्डर हमारे कूरियर के पास है और नई डिलीवरी तारीख का इंतज़ार कर रहा है।",
+        "ta": "டெலிவரி தவறிய பிறகு, உங்கள் ஆர்டர் எங்கள் கூரியரிடம் உள்ளது; புதிய டெலிவரி தேதிக்காகக் காத்திருக்கிறது.",
+    },
+    "close.bye": {
+        "en": "Okay. Message here any time to arrange the delivery.",
+        "hinglish": "Theek hai. Delivery arrange karne ke liye kabhi bhi yahan message kijiye.",
+        "hi": "ठीक है। डिलीवरी तय करने के लिए कभी भी यहाँ मैसेज कीजिए।",
+        "ta": "சரி. டெலிவரியை ஏற்பாடு செய்ய எப்போது வேண்டுமானாலும் இங்கே செய்தி அனுப்புங்கள்.",
+    },
+    "close.bye.resolved": {
+        "en": "Thank you. Bye!",
+        "hinglish": "Dhanyavaad. Bye!",
+        "hi": "धन्यवाद। नमस्ते!",
+        "ta": "நன்றி. வணக்கம்!",
+    },
     "info.courier_call": {
         "en": "Please keep your phone reachable around the delivery time, in case the courier calls.",
         "hinglish": "Delivery ke time apna phone chalu rakhiye, courier call kar sakta hai.",
@@ -677,7 +696,9 @@ def address_text(line1: str, landmark: str | None, city: str | None, pincode: st
     parts = [line1]
     if landmark:
         # "opposite Phoenix Mall" already says where; only a bare landmark gets "near ..."
-        relational = re.match(r"(opposite|opp\.?|behind|next to|beside|in front of|near)\b", landmark, re.IGNORECASE)
+        relational = (re.match(r"(opposite|opp\.?|behind|next to|beside|in front of|near)\b", landmark, re.IGNORECASE)
+                      or re.search(r"(ke saamne|ke samne|ke peeche|ke piche|ke paas|के सामने|के पीछे|के पास|எதிரில்|எதிரே"
+                                   r"|எதிர்ல|பின்னால்|அருகில்)$", landmark, re.IGNORECASE))
         parts.append(landmark if relational else _NEAR[lang].format(x=landmark))
     tail = f"{city} - {pincode}" if city else pincode
     parts.append(tail)

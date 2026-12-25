@@ -21,7 +21,7 @@ TMS only ever sees the final, corrected outcome, once.
 import copy
 import logging
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -42,7 +42,16 @@ from app.agent.dates import (
     today_ist,
 )
 from app.agent.llm import LLMExtractor
-from app.agent.nlu import Parse, city_for_pincode, english_words, looks_like_address, parse_message, read_street
+from app.agent.nlu import (
+    FILLER_WHOLE,
+    Parse,
+    city_for_pincode,
+    english_words,
+    looks_like_address,
+    more_street,
+    parse_message,
+    read_street,
+)
 from app.agent.writeback import WriteOutcome, perform_write
 from app.models import NDR, Conversation, LLMCall, OptOut, TimelineEvent
 from app.security import keyed_hash
@@ -90,6 +99,7 @@ class Turn:
     def __init__(self, ctx: TurnContext):
         self.answered = False
         self.bare_ack = False
+        self.filler = False
         self.ctx = ctx
         self.conv = ctx.conv
         self.ndr = ctx.ndr
@@ -331,6 +341,14 @@ class Turn:
         p = parse_message(text)
         if self.pending == "address" or (self.pending == "address_check" and not p.has_schedule):
             read_street(text, p)  # we asked for the street: "14 Brigade Road" is an answer, pincode or not
+        d = self.draft
+        if (self.pending == "pincode" and d.get("action") == "address" and d.get("line1")
+                and not (p.line1 or p.pincode or p.bad_pincode or p.has_schedule or p.yes or p.no)
+                and not (p.intents - {"address"}) and more_street(text)):
+            # "flat 12", then "mg road, indiranagar": the rest of the street, kept with the house number
+            p.line1 = f"{d['line1']}, {more_street(text)}"
+            p.landmark, p.city = p.landmark or d.get("landmark"), p.city or d.get("city")
+        self.filler = bool(FILLER_WHOLE.match(text))
         if p.language and not (p.language == "en" and conv.language in ("hi", "ta", "hinglish")
                                and english_words(text, p.line1, p.landmark, p.city) < 2):
             conv.language = p.language  # an address or landmark in Latin letters keeps a Hindi/Tamil chat in it
@@ -373,7 +391,7 @@ class Turn:
     async def _dialogue(self, p: Parse) -> None:
         conv = self.conv
         # A bare "ok" to a question that wants details (a day, an address) is not "didn't understand".
-        self.bare_ack = (p.yes or p.asked_back) and not (
+        self.bare_ack = (p.yes or p.asked_back or self.filler) and not (
             p.intents or p.has_schedule or p.has_address or p.pincode or p.landmark)
         if "human" in p.intents:
             self._handoff("customer_asked_human")
@@ -384,6 +402,9 @@ class Turn:
             return
         if "needs_person" in p.intents:
             self._handoff("needs_person_check")  # already received or paid, or a damaged or wrong item
+            return
+        if "bye" in p.intents and not self._actionable(p):
+            self.say("close.bye")  # "ok bye": nothing is booked; the chat stays open for later
             return
         if "abuse" in p.intents and not self._actionable(p):
             conv.state = "CLOSED_POLITE"
@@ -415,6 +436,9 @@ class Turn:
         info = False
         if "who_question" in p.intents:
             self.say("info.who", brand=self.ndr.brand, item=self.item_text())
+            info = True
+        if "where_question" in p.intents:
+            self.say("info.where")
             info = True
         if "slots_question" in p.intents:
             self.say("info.slots", windows=tpl.windows_list(self.ctx.windows, self.lang))
@@ -474,6 +498,24 @@ class Turn:
             return
 
         pending = self.pending
+        if p.cancel_day:
+            # "Cancel tomorrow's delivery", "kal ki delivery cancel kar do": not that day, and maybe not at all.
+            # Nothing is booked (it once booked at "Is that correct?", because "kar do" reads as a yes).
+            self.draft = {}
+            self.ask("want")
+            return
+        if p.refused_day and not (p.line1 or p.pincode or p.landmark):
+            # "Not tomorrow", "kal nahi", "நாளை வேண்டாம்": another day (it once offered a return). A time
+            # already chosen is kept.
+            keep = self.draft.get("slot") if self.draft.get("action") == "reattempt" else None
+            self.draft = {"action": "reattempt", **({"slot": keep} if keep else {})}
+            self.ask("day")
+            return
+        if p.hold and not p.has_schedule and pending == "confirm":
+            # "Hold the delivery" while a date is being confirmed: wait, so which day instead?
+            self.draft = {"action": "reattempt"}
+            self.ask("day")
+            return
         if (pending == "confirm" and p.yes and self.draft.get("action") not in (None, "reattempt")
                 and not (p.has_schedule or p.has_address)
                 and p.intents & {"reattempt", "address", "prepaid", "rto"} == {"reattempt"}):
@@ -494,8 +536,9 @@ class Turn:
             # "Same address", "the address is correct": deliver again to the address we have.
             self.draft = {"action": "reattempt"}
             p.yes = False
-        if "landmark_only" in p.intents and self.draft.get("action") in (None, "address") and pending != "confirm":
+        if "landmark_only" in p.intents and not (self.draft.get("action") == "address" and self.draft.get("line1")):
             # "Landmark is Apollo pharmacy": the address on file with this landmark, confirmed like any address.
+            # Also while a date, payment or return is being confirmed, as a whole new address would be.
             a = self.ndr.address or {}
             if not self.draft.get("line1") and a.get("line1") and a.get("pincode") and self.rules.allows("address"):
                 self.draft = {"action": "address", "line1": str(a["line1"]), "pincode": str(a["pincode"]),
@@ -533,7 +576,8 @@ class Turn:
             # is correct" at a date or return confirmation).
             about_other = p.yes_about is not None and not (
                 p.yes_about == "address" and self.draft["action"] == "address")
-            yes = p.yes and not (p.hesitant or p.change_request or p.question or about_other)
+            yes = p.yes and not (p.hesitant or p.change_request or p.question or about_other
+                                 or (p.cancel_word and self.draft["action"] != "rto"))
             if changed:
                 await self._next_step()
             elif yes and not self.rules.allows(self.draft["action"]):
@@ -608,6 +652,8 @@ class Turn:
                     self.draft["too_far"] = True
             if p.slot:
                 self.draft["slot"] = p.slot
+            elif p.any_time and not self.draft.get("slot"):
+                self.draft["any_time"] = True  # "any time": we propose the first open window
         elif action == "address":
             if p.line1:
                 self.draft["line1"] = p.line1
@@ -632,7 +678,10 @@ class Turn:
         if p.day_offset is not None:
             return resolve_offset(p.day_offset, self.ctx.now)
         if p.weekday is not None:
-            return resolve_weekday(p.weekday, self.ctx.now)
+            day = resolve_weekday(p.weekday, self.ctx.now)
+            if p.next_week and day == self._today():
+                day += timedelta(days=7)  # "agle somvar" said on a Monday: next week's
+            return day
         if p.day_of_month is not None:
             return resolve_day_of_month(p.day_of_month, self.ctx.now)
         return None
@@ -694,6 +743,10 @@ class Turn:
                      last=_hour_text(last.end_hour, self.lang))
             self._ask_slot()
             return
+        if slot is None and self.draft.pop("any_time", False):
+            slot = next((s for s in SLOTS if slot_available(day, s, now, windows)), None)
+            if slot is not None:
+                self.draft["slot"] = slot
         if slot is None:
             self._ask_slot()
             return
@@ -826,6 +879,9 @@ class Turn:
             self.say("info.sorry_missed")
         if "who_question" in p.intents:
             self.say("info.who", brand=self.ndr.brand, item=self.item_text())
+        if "bye" in p.intents:
+            self.say("close.bye.resolved")
+            return
         if "slots_question" in p.intents:
             self.say("info.slots", windows=tpl.windows_list(self.ctx.windows, self.lang))
         if "phone_question" in p.intents:
