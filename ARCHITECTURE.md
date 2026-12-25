@@ -14,7 +14,7 @@ flowchart LR
 
   subgraph APP["NDR Rescue service (single deployable)"]
     ING["Ingestor: poller + webhook receiver, dedupe on ndr_id"]
-    TC["TMS client: token bucket per key, backoff + jitter, Idempotency-Key, reconcile"]
+    TC["TMS client: sliding-window limiter per key, backoff + jitter, Idempotency-Key, reconcile"]
     ORCH["Conversation orchestrator: deterministic state machine per NDR"]
     NLU["NLU: rules fast path + LLM extraction on PII-masked text"]
     TPL["Reply templates: en / hi / hinglish / ta, brand tone"]
@@ -67,7 +67,7 @@ Vercel-only hosting was rejected. The service needs a long-running poller and ti
 | Auth | `Authorization: Bearer <key>`. Missing key returns 401 `UNAUTHORIZED` | Keys are per tenant. The eval endpoint passes its own `tms_api_key`, so the TMS client is built **per key** |
 | Pagination | `{data, page, per_page, total, next_page}`. `per_page` is capped at 50. `next_page: null` on the last page | Walk pages until `next_page` is null. 2,000 NDRs take 40 requests |
 | Filter | `GET /v1/ndr?awb=` returns the NDR for one shipment | The eval start endpoint makes one call to load its NDR |
-| Rate limit | 30 requests per minute per key, then 429 with `Retry-After` | Token bucket per key. Writes get priority over the poller. Honour `Retry-After` |
+| Rate limit | 30 requests per minute per key, then 429 with `Retry-After` | Sliding-window limiter per key (30 in any 60 s, plus a 2 s margin). Writes get priority over the poller. Honour `Retry-After` |
 | Faults | 5xx at random ("retry 5xx") | Exponential backoff with jitter, capped attempts, then the job is parked in the outbox |
 | Idempotency | The **same** `Idempotency-Key` replays the first response (`idempotent-replay: true`), even if the body differs. A **new** key creates a **duplicate** `REATTEMPT_SCHEDULED` timeline event | The key is fixed per (NDR, action): `ndr:{ndr_id}:{action}:v1`. It is never regenerated on retry |
 | State guard | The TMS **accepts a re-attempt after `RTO_CONFIRMED`** | Our state machine enforces "one terminal outcome per NDR". The TMS cannot be relied on for this |

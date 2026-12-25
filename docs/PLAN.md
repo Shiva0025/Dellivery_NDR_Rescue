@@ -37,7 +37,7 @@
   - success metrics (RTO 31% → < 24%, re-attempt success > 70%, median TTR < 2 h, ₹/rescue < 10, contact within 30 min)
 - [x] Scaffold FastAPI, Postgres and Alembic with the data model from ARCHITECTURE §6. Migration up and down verified on Postgres 16.
 - [x] TMS client (M2). Verified against the real sandbox: all pages read, random 500s retried, no 429s.
-  - a token bucket per key (30 rpm, writes have priority)
+  - a sliding-window limiter per key (30 rpm, writes have priority)
   - backoff with jitter on 5xx, timeouts and 429 (`Retry-After`)
   - a page walker
   - a fixed Idempotency-Key per write
