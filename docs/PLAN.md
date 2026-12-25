@@ -93,7 +93,7 @@
 - [x] Brand settings page (G2): tone, allowed actions, languages. _(Moved to Day 5 and built on 23 Dec, committed 24 Dec: it changes what the engine does, and every reply of the 300 + 60 replays stays identical with the defaults.)_
 
 ### Day 5: Sat 26 Dec. Hardening and docs
-- [x] Tests (built on Days 1–5, 388 in all):
+- [x] Tests (built on Days 1–5, 553 in all):
   - TMS client fault tests
   - date resolver table tests
   - the state machine

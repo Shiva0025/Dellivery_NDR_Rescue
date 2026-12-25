@@ -120,7 +120,7 @@ def test_address_like_text_is_kept_from_the_llm():
 
 _PARAMS = dict(name="Asha", greeting="Hi Asha", brand="Plum", item="Kurta", amount=499, days="kal", windows="shaam",
                day="kal", window="shaam", pin="560038", address="Flat 1", link="https://pay.example/x", last_day="Thu",
-               slot="shaam", first="9", last="7", items="Kurta", amount_part="", summary="x")
+               slot="shaam", first="9", last="7", items="Kurta", amount_part="", summary="x", options="a or b")
 
 
 @pytest.mark.parametrize("key", sorted(tpl.T))

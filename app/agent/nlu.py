@@ -36,7 +36,14 @@ _HINGLISH = _words(
     "galat", "ghar", "wapas", "mat", "jao", "aana", "lunga", "lenge", "abhi", "paas", "hoon", "hu", "ji",
     "accha", "acha", "batao", "maine", "mujhe", "tum", "aap", "log", "toh", "le", "lena", "pehle", "phir", "kaun",
     "ho", "baar", "sakta", "sakti", "karta", "karti", "hoga", "kab",
+    "mera", "meri", "mere", "dena", "dunga", "kitna", "paisa", "paise", "wahi", "vahi", "karna", "karni", "kiya",
+    "kisi", "aaoge", "aayega", "milega", "lega", "legi", "dhanyavaad", "dhanyavad", "shukriya", "hui", "hua",
+    "kahan", "kaise", "bataiye", "dijiye", "kijiye",
 )
+# One of these is enough in a short message ("dhanyavaad", "wahi address", "kab aaoge").
+_HINGLISH_STRONG = {"haan", "nahi", "ha", "ji", "dhanyavaad", "dhanyavad", "shukriya", "batao", "bataiye", "chahiye",
+                    "kitna", "kab", "kaun", "kya", "wahi", "vahi", "aaoge", "theek", "thik", "sahi", "accha", "acha",
+                    "hai", "kahan", "mera", "meri"}
 
 
 def detect_language(text: str) -> str | None:
@@ -48,6 +55,8 @@ def detect_language(text: str) -> str | None:
     latin_words = re.findall(r"[A-Za-z]+", text)
     hits = len(_HINGLISH.findall(text))
     if hits >= 2 or (hits == 1 and len(latin_words) <= 4 and latin_words[0].lower() in ("haan", "nahi", "ha", "ji")):
+        return "hinglish"
+    if hits == 1 and len(latin_words) <= 4 and any(w.lower() in _HINGLISH_STRONG for w in latin_words):
         return "hinglish"
     if len(latin_words) >= 3 and hits == 0:
         return "en"
@@ -95,7 +104,9 @@ _ITEM_Q = _words(
     r"how much", r"what('s| is) the amount", r"kya order", r"kaun ?sa (order|saman|product)",
     r"order kya (hai|tha)",
     r"kitna (paisa|amount|rupay|rupees|dena)", r"amount kitna", r"क्या (ऑर्डर|सामान)", r"कितने पैसे", r"कितना (पैसा|देना)",
-    r"என்ன ஆர்டர்", r"எவ்வளவு",
+    r"என்ன ஆர்டர்", r"எவ்வளவு", r"कौन ?सा (ऑर्डर|आर्डर|सामान)", r"எந்த ஆர்டர்", r"kitne (ka|ki|ke)",
+    r"(price|kimat|keemat|cost) (kya|kitna|kitni|of)", r"(what|how much) is the (price|cost|total)", r"कीमत", r"दाम",
+    r"விலை",
 )
 _HELP = re.compile(r"^\s*(help|agent|human|मदद|உதவி)\s*[.!?।]*\s*$", re.IGNORECASE)
 _HUMAN = _words(
@@ -129,7 +140,8 @@ _NEEDS_PERSON = _words(
     r"(பார்சல்|பெட்டி)\S* (சேதம|உடைந்த|உடைஞ்ச)",
 )
 _GREETING = _words("hi", "hello", "hey", "namaste", "namaskar", "नमस्ते", "வணக்கம்")
-_THANKS = _words("thanks", "thank you", "thx", "dhanyavad", "shukriya", "धन्यवाद", "शुक्रिया", "நன்றி")
+_THANKS = _words("thanks", "thank you", "thx", "thanku", "tq", "dhanyavad", "dhanyavaad", "dhanyawad", "shukriya",
+                 "धन्यवाद", "शुक्रिया", "நன்றி")
 
 # Refusal of the order itself. "Strong" ones win even when a day is also mentioned.
 _RTO_STRONG = _words(
@@ -189,6 +201,221 @@ _QUESTION_FORM = re.compile(
     r"|क्या|कौन|कहाँ|किन|எந்த|எங்கே)\b",
     re.IGNORECASE,
 )
+# "Can you give my address?", "which address do you have?", "adress please": the customer wants to check the
+# address on file before saying yes. Not an address change (no new address, no "wrong/new/change") and not a
+# coverage question. The bot shows the address it has and asks whether it is right.
+_ADDR = r"(address|adress|addres|addrss|adres|addreess|pata|एड्रेस|पता)"
+_ADDR_OF = r"((my|the|our|your) )?((delivery|registered|saved|current|full) )?"
+_ADDRESS_Q = _words(
+    rf"(confirm|check|verify|see|know)( me| us)? {_ADDR_OF}{_ADDR}",
+    rf"(give|tell|show|share|send|read) (me|us)( out)? {_ADDR_OF}{_ADDR}",
+    rf"(you|u|please|pls|plz|kindly) (please |pls |plz |kindly )?(give|tell|show|share|send|read)( me| us)?( out)? "
+    rf"((my|the|our|your) )?((delivery|registered|saved|current|full) )?{_ADDR}",
+    rf"(what|which|wat|whats|what's|wht)( is| are|s)? ((my|the|our|your) )?"
+    rf"((delivery|registered|saved|current|full) )?{_ADDR}",
+    rf"(do|did|does) (you|u) have (my|the|our) {_ADDR}",
+    rf"(is|was) (my|the) {_ADDR} (correct|right|ok|okay|fine|complete|proper)",
+    rf"{_ADDR} (do you have|you have|u have|on file|registered|in (your|the) system|kya hai|kya he|kaunsa hai"
+    r"|kon sa hai|bata(o|do|iye|ye|ein)?|dikha(o|iye|ein)?"
+    r"|confirm (kar|karo|kardo|kar do|karein|kijiye|karna|karni|karo na)"
+    r"|check (kar|karo|kar do|karein|karna|karni)|dekhna|dekhni|verify (karna|kar))",
+    r"(mera|meri|apna|hamara) (address|adress|pata) (kya|kaunsa|batao|bata|bataiye|confirm|dikhao|check|sahi hai\?)",
+    r"(पता|एड्रेस) (बताइए|बताओ|बता दो|बताएं|क्या है|दिखाओ|दिखाइए|कन्फर्म|चेक|देखना|जाँचना)",
+    r"(मेरा|मेरे) (पता|एड्रेस) (क्या|बता|दिखा|कन्फर्म)", r"कौन ?सा (पता|एड्रेस)",
+    r"(पता|एड्रेस) (क्या )?(लिखा|आपके पास)",
+)
+_ADDRESS_Q_TA = _words(r"முகவரி\S* (என்ன|சொல்ல|காட்ட|சரிபார்|சரியா|உறுதி)", r"என் முகவரி", r"அட்ரஸ் (என்ன|சொல்ல)",
+                      r"(என்ன|எந்த) (முகவரி|அட்ரஸ்)",
+                      prefix=True)
+# A list, plural or availability word makes it the coverage question ("what are the addresses available?").
+_ADDRESS_Q_NOT = _words(r"list", r"addresses", r"areas?", r"pin ?codes", "cities", "available", "serviceable",
+                        "covered", "uplabdh", "उपलब्ध")
+_ADDRESS_Q_NOT_TA = _words("முகவரிகள", "கிடைக்கு", "பகுதிகள", prefix=True)  # plural / "available": coverage
+_ADDRESS_Q_WHOLE = re.compile(
+    r"^\s*(hi|hello|ok)?[ ,]*((show|tell|read) (me )?)?((my|the) )?(delivery )?"
+    r"(address|adress|addres|addrss|adres|pata|पता|முகவரி)"
+    r"\s*(please|pls|plz|kya hai|\?)*\s*[?.!]*\s*$",
+    re.IGNORECASE,
+)
+
+# A message that opens like a question is never a yes, whatever yes-word it holds ("is my phone number
+# correct?", "is that ok?"). Not "do it" or "will do": those need a subject after the verb.
+_QUESTION_START = re.compile(
+    r"^\W*((hi|hello|hey|sir|madam|bhai|but|and|also|so)\W+)?("
+    r"(is|are|was|were|isn[’']?t) (my|the|this|that|it|your|there|everything|all)\b"
+    r"|(do|does|did) (you|u|i|we|my|the|they|your)\b"
+    r"|(can|could|will|would|should|shall) (you|u|i|we|my|the|it|they|someone|somebody|your)\b"
+    r"|(what|which|where|who|whom|whose|when|how)\b|why(?! not\b)"
+    r"|kya (mera|meri|mere|aap|aapka|aapke|ye|yeh|wo|woh|address|pata|order|number|courier)\b"
+    r"|kaun\b|kahan\b|kaise\b|kyun\b|kyon\b|kyu\b"
+    r"|क्या|कौन|कहाँ|कहां|कैसे|क्यों|எப்போ|எங்கே|ஏன்|யார்|என்ன)",
+    re.IGNORECASE,
+)
+_QUESTION_TA = re.compile(r"(சரியா|ஓகேவா)\s*\??\s*$|\S+ஆ\s*\?\s*$")
+_RIGHT_NOW = re.compile(r"\bright (now|away|here|there|abhi|after)\b", re.IGNORECASE)
+_WHY_NOT_END = re.compile(r"(why not|क्यों नहीं|kyu?o?n nahi?n?)\s*[?!.।]*\s*$", re.IGNORECASE)
+_ASKED_BACK = re.compile(r"^\W*(sahi|theek|thik|ok|okay|correct|right|fine|सही|ठीक)( (hai|है|h|he))?"
+                         r"( (kya|क्या|na|ना))?\W*$"
+                         r"|^\W*(kya|क्या) (ye |yeh |यह |ये )?(sahi|theek|सही|ठीक)( (hai|है))?\W*$", re.IGNORECASE)
+# "The address is correct", "same address": the address on file is fine. At a date or return confirmation
+# this is not a yes to that proposal; asked for a new address, it means "deliver to the old one".
+_ADDRESS_OK = _words(
+    r"(address|adress|addres|pata|ड्रेस|पता)( is| was| hai| है| to)?( (all|absolutely|perfectly))? "
+    r"(correct|right|fine|ok|okay|sahi|theek|thik|सही|ठीक)( (hai|है|h|tha|था))?",
+    r"(same|old|existing|current|previous|purane|purana|wahi|usi|vahi|वही|उसी|पुराने) (address|adress|pata|पता|पते)",
+    r"(முகவரி|அட்ரஸ்) (சரி|சரியானது|சரியா தான்)", r"அதே (முகவரி|அட்ரஸ்)",
+)
+_PHONE_OK = _words(
+    r"(phone|mobile|contact|whatsapp)( number| no\.?)?( is| was| hai)? (correct|right|fine|ok|sahi|theek)",
+    r"(my|mera|meri) number( is| hai)? (correct|right|fine|ok|sahi|theek)",
+)
+# "Is my phone number correct?", "change my number": the bot cannot see or change it here.
+_PHONE_Q = _words(
+    r"(phone|mobile|contact|whatsapp) (number|no\.?)", r"(my|mera|meri) (number|no\.?)(?! \d)",
+    r"फ़ोन नंबर", r"फोन नंबर",
+    r"மொபைல் (எண்|நம்பர்)", r"போன் (எண்|நம்பர்)",
+)
+# The courier never came, nobody called, "why was it marked failed?": say sorry and offer a new attempt.
+# "Delivery boy aaya hi nahi" holds a "nahi", but it is a complaint, not a "no".
+_COMPLAINT = _words(
+    r"(never|didn[’']?t|did not|nobody|no one|no-one|noone) (even )?(came|come|visit(ed)?|call(ed)?|ring|rang"
+    r"|show(ed)? up|turn(ed)? up|reach(ed)?|knock(ed)?|tr(y|ied)|attempt(ed)?|contact(ed)?|deliver(ed)?|arrive(d)?)",
+    r"(was|wasn[’']?t|has|hasn[’']?t|is) not (even )?(delivered|attempted|called|contacted)",
+    r"(couldn[’']?t|could not|didn[’']?t|did not) (find|locate|reach)",
+    r"(i was|we were|someone was|somebody was|i had been|i've been|i have been|i was waiting|i waited)"
+    r"( (at|in))?( (the|my))? (home|house|there|available|office|waiting)",
+    r"fake (attempt|delivery|update|status|remark)", r"false (attempt|remark|status)",
+    r"why (did|was|is|has|wasn[’']?t|isn[’']?t|didn[’']?t|hasn[’']?t|not)\b.{0,40}"
+    r"(deliver|deliverd|delivered|came|come|arrive|arrived|mark|marked|fail|failed|cancel|return)",
+    r"no (one|body) (came|called|contacted)", r"no (call|calls|missed call)",
+    r"(aaya|aya|aye|aaye|aayi|ayi) (hi |bhi )?(nahi|nahin|nai)", r"(nahi|nahin|nai) (aaya|aya|aaye|aayi)",
+    r"(call|phone|fon) (hi |bhi )?(nahi|nahin|nai) (kiya|aaya|aya|kara)",
+    r"ghar (pe|par|mein|me) (hi )?(tha|thi|the)",
+    r"kyu?o?n (nahi|nahin|nai) (aaya|aya|diya|deliver|di|hui|huyi|hua|ki|kiya)",
+    r"आया (ही |भी )?नहीं", r"नहीं आया", r"(फ़ोन|फोन|कॉल) (ही |भी )?नहीं", r"घर (पर|पे|में) (ही )?(था|थी|थे)",
+    r"क्यों नहीं (आया|आए|हुई|हुआ|पहुँचा|पहुंचा|दिया|की)", r"(नहीं|नही) (हुई|हुआ)",
+)
+_COMPLAINT_TA = _words("வரவே இல்ல", "வரல", "வரவில்லை", "கால் பண்ணல", "கால் வரல", "வீட்டில் தான்", "வீட்ல தான்",
+                       "ஏன் டெலிவரி", prefix=True)
+# "Who is this?", "is this a scam?": say who we are and why we are writing.
+_WHO_Q = _words(
+    r"who (is|are|r) (this|you|u|dis|there)", r"who('s| is) (texting|messaging|this)", r"who (sent|send) (this|me)",
+    r"(is this|are you|r u|is it|this is) (a |an )?(scam|fake|spam|fraud|bot|robot|real|genuine|automated)"
+    r"\b(?! (attempt|delivery))",
+    r"what is this( message| msg| about| for)?\W*$", r"kaun (bol|hai|ho)", r"(aap|tum|ap) kaun", r"kon (bol|hai|ho)",
+    r"कौन (बोल|है|हो)", r"(आप|तुम) कौन", r"(ye|yeh|kya ye|kya yeh) (scam|fraud|fake|spam|froud)( hai| he)?\b",
+    r"(scam|fraud|spam) (hai|he|to nahi|toh nahi)", r"(यह|ये) (स्कैम|फ्रॉड|धोखा)", r"(ஸ்கேம்|மோசடி)",
+)
+_WHO_Q_TA = _words("யார் பேசு", "யார் நீங்க", "நீங்க யாரு", "யாரு நீங்க", "யாருங்க", "யார் இது", "இது யார்",
+                  prefix=True)
+# "7 baje ke baad", "after 9 pm": later than the last delivery window.
+_LATE_Q_TA = _words("இரவு", "நைட்", prefix=True)
+_SLOTS_Q_TA = _words("எத்தனை மணி", "என்ன நேரம்", "நேரம் என்ன", "டெலிவரி நேரம்", prefix=True)
+_LATE_Q = _words(r"([7-9]|1[012]) ?(pm|baje|बजे)? (ke baad|ke bad|के बाद)", r"(after|post) ([89]|1[012]) ?(pm|p\.m\.)?",
+                 r"late (night|evening)", r"(raat|night) (ko|mein|me|main)", r"रात (को|में)")
+# "Kab aaoge?", "how many days will it take?": asks when, so it wants the delivery.
+_WHEN_Q = _words(
+    r"kab (tak )?(aaoge|aaogi|aayega|ayega|aaega|aega|aayenge|aaenge|milega|milegi|deliver|delivery|bhejoge|doge)",
+    r"how (many days|long)( will| does| would)?( it)?( take)?", r"when (will|can|would|do) (it|you|u|my|the) ",
+    r"कब (तक )?(आएगा|आओगे|आएंगे|मिलेगा|डिलीवर|डिलीवरी)",
+)
+_WHEN_Q_TA = _words(r"எப்போ(து)? (வரு|கிடை|டெலிவரி|கொண்டு)", r"எப்ப (வரு|கிடை|டெலிவரி)", prefix=True)
+# "I don't have cash right now": offer online payment or another day.
+_NO_CASH = _words(
+    r"(don[’']?t|do not|dont|didn[’']?t|did not) have (the |enough )?(cash|money)", r"no (cash|money)",
+    r"(cash|paise|paisa|money) (nahi|nahin|nai|not|isn[’']?t) (hai|he|h|tha|available|ready|ready hai)?",
+    r"(cash|paise|paisa) (ready )?(nahi|nahin|nai)", r"(पैसे|कैश|नकद) (नहीं|नही)", r"(பணம்|காசு|கேஷ்) இல்ல",
+)
+# "My brother will receive it", "leave it with the guard": anyone at the address may take it.
+_SOMEONE_ELSE = _words(
+    r"(my |our )?(neighbou?r|brother|sister|mother|mom|mum|father|dad|wife|husband|son|daughter|family|friend"
+    r"|security|guard|watchman|colleague|reception|receptionist|roommate|flatmate|maid|servant|uncle|aunty|bhai|didi"
+    r"|papa|mummy)( will| can| could| may| would)( also)? (take|receive|collect|accept|get)",
+    r"(can|could|may) (my |our )?(neighbou?r|brother|sister|mother|father|wife|husband|son|daughter|family|friend"
+    r"|security|guard|watchman|colleague|reception|someone|somebody|anyone)( else)? (take|receive|collect|accept)",
+    r"(leave|drop|hand|give) (it )?(with|to) (my |our |the )?(neighbou?r|brother|sister|mother|father|wife|husband"
+    r"|security|guard|watchman|reception|family|friend)",
+    r"someone (else )?(will|can) (take|receive|collect)",
+    r"(bhai|papa|mummy|wife|husband|guard|watchman|padosi|ghar wale|gharwale) (le lega|le legi|le lenge|lega|legi"
+    r"|receive kar)", r"(guard|watchman|padosi|reception) (ko|pe|par) (de|dena|de dena|de do|chhod)",
+    r"पड़ोसी", r"(गार्ड|चौकीदार) को", r"(பக்கத்து வீட்டு|வாட்ச்மேன்|செக்யூரிட்டி)",
+    r"(भाई|बहन|पापा|मम्मी|माँ|पिताजी|पत्नी|पति|बेटा|बेटी|घरवाले|घर वाले|गार्ड|चौकीदार) (ले लेगा|ले लेगी|ले लेंगे|लेगा|लेगी"
+    r"|ले सकता|ले सकती|ले सकते)",
+)
+_SOMEONE_ELSE_TA = re.compile(
+    r"(தம்பி|அண்ணா|அண்ணன்|அக்கா|தங்கை|அம்மா|அப்பா|மனைவி|கணவர்|மகன்|மகள்|வாட்ச்மேன்|செக்யூரிட்டி|பக்கத்து)\S*\s+"
+    r"(\S+\s+)?(வாங்கி|பெற்று|வாங்குவ|வாங்கிக்)")
+
+# "Will the courier call me first?": keep the phone reachable. Not a request for a person.
+_COURIER_CALL_Q = _words(
+    r"(courier|delivery ?boy|delivery (guy|man|person)|rider|he|they|someone)( is| will| would| going to| gonna)?"
+    r"( be)? (call|calling|phone|phoning|ring|ringing)( me| us)?( first| before| beforehand| in advance)",
+    r"(call|phone|ring)( me)? (first|before coming|beforehand|in advance)",
+    r"pehle (call|phone|fon) (karega|karenge|karna)",
+    r"(पहले|आने से पहले) (फ़ोन|फोन|कॉल) (करेगा|करेंगे|करना|करें)", r"(முன்னாடியே|முன்னதாக|வர்றதுக்கு முன்னாடி) கால்",
+)
+_COURIER_CALL_Q_TA = _words("கால் பண்ணுவா", prefix=True)
+
+# The courier's phone number, or collecting the parcel from the hub: the bot cannot arrange either; a person can.
+_COURIER_CONTACT = _words(
+    r"(delivery ?boy|delivery (guy|man|person|executive|agent)|courier|rider)('?s| ka| ki| ke)? "
+    r"(phone |mobile |contact )?(number|no\.?|phone|contact|mobile)",
+    r"(number|contact|phone) of (the )?(delivery|courier|rider)",
+    r"(डिलीवरी|कूरियर) (वाले|बॉय|ब्वॉय) (का|के) (नंबर|फ़ोन|फोन)", r"(கூரியர்|டெலிவரி பையன்)\S* (நம்பர்|எண்)",
+)
+_PICKUP = _words(
+    r"pick (it |the parcel |the order |my order )?up", r"self[- ]?pick ?up", r"collect (it |the parcel |the order )?"
+    r"(from|myself|at|personally|in person)", r"(hub|warehouse|godown|branch|office) (se|से) (le|ले|collect|utha)",
+    r"khud (le|aa|aakar)", r"खुद (ले|आकर)", r"(நானே|நேரில்) (வந்து )?(வாங்க|எடுத்து)",
+)
+_CHARGE_Q = _words(
+    r"(delivery|shipping|cod|extra|service|handling) (charge|charges|fee|fees|cost)",
+    r"(charges?|fees?) (kitna|kitni|kya)",
+    r"(डिलीवरी|शिपिंग) (चार्ज|शुल्क)", r"(டெலிவரி|ஷிப்பிங்) (கட்டணம்|சார்ஜ்)",
+)
+# "The address is NOT right", "not the same address": a new address is needed.
+_ADDRESS_NOT_OK = _words(
+    r"(address|adress|pata|पता|முகவரி)( is| hai| है)? (not|nahi|nahin|nai|नहीं|नही)"
+    r" (correct|right|sahi|theek|सही|ठीक)",
+    r"(address|adress|pata|पता)( is| hai| है)? (sahi|theek|correct|right|सही|ठीक) (nahi|nahin|nai|नहीं|नही|not)",
+    r"not (the )?(same|correct|right|old) (address|adress)", r"(address|adress) (isn[’']?t|is not|was not|wasn[’']?t)"
+    r" (correct|right|the same)", r"(முகவரி|அட்ரஸ்) (சரி இல்ல|தவறு)",
+)
+
+# "Deliver it to my office address": a new address is coming, not a coverage question.
+_OTHER_ADDRESS = _words(
+    r"(deliver|send|ship|bring)( it| this| the order| my order)? (to|at) (my|our|a|another|other|the|a different)"
+    r" (office|work|workplace|new|other|different|friend'?s|parents'?|relative'?s|hostel|college|shop|pg)( address)?",
+    r"(office|work|new|other|different) (address|location) (pe|par|par hi|mein)",
+)
+# "What are the time slots?", "can you come after 8 pm?": tell the delivery windows.
+_SLOTS_Q = _words(
+    r"time ?slots?", r"timings?", r"time windows?", r"(latest|earliest|last|first) (time|slot)",
+    r"(till|until|by|upto|up to) what time", r"kitne baje (tak|se)", r"delivery (time|hours|timing)s?", r"what time",
+    r"which time",
+    r"(after|post) ([89]|1[012]) ?(pm|p\.m\.|baje|o'?clock)?", r"(before|by) ([5-8]) ?(am|a\.m\.)",
+    r"late (night|evening)", r"(raat|night) (ko|mein|me|main)", r"kis (time|samay|waqt)", r"kitne baje", r"kab tak",
+    r"कितने बजे", r"किस (समय|टाइम)", r"रात (को|में)", r"(समय|टाइम) क्या", r"डिलीवरी (का|के) (समय|टाइम)",
+    r"(time|timing|samay) kya", r"எத்தனை மணி", r"என்ன நேரம்", r"நேரம் என்ன", r"நைட்",
+)
+
+# "I'll send the address", "I want to give my new address": a new address is coming.
+_OFFER_ADDRESS = _words(
+    r"(i|i'll|i will|let me|i want to|i wanna|i can|i'd like to|i would like to|will) (give|send|share|tell|type|write"
+    r"|update|provide)( you)?( the| my| a)?( new| correct| right| full| proper| exact| other| another)? "
+    r"(address|adress|addres|pata)",
+)
+
+# Only a landmark: "landmark is Apollo pharmacy", "near the Hanuman temple", "SBI ATM ke paas".
+_LANDMARK_ONLY = re.compile(
+    r"^\W*(?:(?:the |my )?(?:nearest |nearby |near ?by )?landmark(?: is| hai|:|-|=)?\s+"
+    r"(?P<a>.{3,60}?)(?:\s+(?:hai|है))?"
+    r"|(?P<b>(?:near|opposite|opp\.?|behind|next to|beside|in front of)\s+.{3,60}?)"
+    r"|(?:landmark\s+)?(?P<c>[^,\d]{3,50}?)\s+(?:ke paas|ke pass|ke samne|ke saamne|के पास|के सामने|அருகில்|பக்கத்தில்)"
+    r"(?:\s+(?:hai|है))?)[\s.!।]*$",
+    re.IGNORECASE,
+)
+
 # "Can you deliver at the same address?" is a re-attempt, not a coverage question.
 _SAME_ADDRESS = _words(r"(same|old|existing|current|previous|purane|purana|wahi|usi) (address|pata|jagah)")
 _ADDRESS_WORDS = _words(
@@ -209,9 +436,10 @@ _ADDRESS_PROBLEM = _words(
 )
 _YES = _words(
     "yes", "yeah", "yep", "yup", "ok", "okay", "okk", "correct", "right", "sure", "confirm", "confirmed", "fine",
-    r"go ahead", r"sounds good", "perfect", "done", "haan", "haa", "ha", "han", "ji", r"ji haan", "theek", "thik",
+    r"go ahead", r"sounds good", "perfect", "done", r"why not", "haan", "haa", "ha", "han", "ji", r"ji haan", "theek",
+    "thik",
     "sahi", "bilkul", r"kar do", "हाँ", "हां", "जी", "ठीक", "सही", "बिल्कुल", "ஆம்", "ஆமாம்", "சரி", "ஓகே",
-    "ஆமா", "ஆமாங்க", "சரிங்க", "ஓக்கே", "aama", "aamaa", "👍", "👌", "✅",
+    "ஆமா", "ஆமாங்க", "சரிங்க", "ஓக்கே", "aama", "aamaa", "👍", "👌", "✅", "சரியாக", r"சரியா (இருக்கு|தான்|உள்ளது)",
 )
 _NO = _words(
     "no", "nope", "nah", "wrong", "incorrect", r"not (correct|right)", "nahi", "nahin", "nai", "galat",
@@ -225,7 +453,7 @@ _HESITATE = _words(
     r"(?<!why )not(?! (a |an )?(problem|issue|bad))", r"don[’']?t", r"do not", "never", "wait", r"hold on", "later",
     r"let me (check|think|see|confirm|ask)", r"check (first|and)", "maybe", "unsure", r"no idea",
     "mat", "ruk", "ruko", "rukiye", "rukna", r"baad (me|mein|main)", r"soch ?(ke|kar|kr)", r"band (kar|karo|kardo)",
-    "रुको", "रुकिए", r"बाद में", "सोच", "मत", "बंद",
+    "रुको", "रुकिए", r"बाद में", "सोच", "मत", "बंद", r"pata (nahi|nahin|nai)", r"पता (नहीं|नही)",
 )
 _HESITATE_TA = _words("காத்திரு", "அப்புறம்", "பிறகு", "யோசி", "தெரியல", "தெரியவில்லை", "வேண்டாம்", prefix=True)
 # ... and these ask for something else: the bot asks what to change.
@@ -357,6 +585,11 @@ class Parse:
     hesitant: bool = False  # "not sure", "wait", "later": never a yes at a confirmation
     change_request: bool = False  # "time change kar do", "ok but not evening"
     did_not_order: bool = False
+    question: bool = False  # "is my phone number correct?": a yes-word inside a question is not a yes
+    asked_back: bool = False  # "correct?", "is that ok?", "சரியா?": a question back about what we proposed
+    yes_about: str | None = None  # "the address is correct": the only yes-word is about the address or phone
+    address_ok: bool = False  # "same address", "the address is correct": deliver to the address on file
+    soft_reattempt: bool = False  # "kab aayega?", "nobody came", "my brother will take it": not an explicit request
     source: str = "rules"
 
     @property
@@ -648,12 +881,74 @@ def parse_message(text: str) -> Parse:
         p.did_not_order = bool(_DID_NOT_ORDER.search(t))
     elif _RTO.search(t) and not p.has_schedule:
         p.intents.add("rto")
-    coverage = not _SAME_ADDRESS.search(t) and (bool(_COVERAGE_Q.search(t)) or bool(
+    address_q = bool((_ADDRESS_Q.search(t) or _ADDRESS_Q_TA.search(t) or _ADDRESS_Q_WHOLE.match(t))
+                     and not (_ADDRESS_Q_NOT.search(t) or _ADDRESS_Q_NOT_TA.search(t)))
+    dont_know = bool(re.search(r"(pata|पता) (nahi|nahin|nai|नहीं|नही)", t, re.IGNORECASE))
+    coverage = not (address_q or dont_know or _SAME_ADDRESS.search(t)) and (bool(_COVERAGE_Q.search(t)) or bool(
         _QUESTION_FORM.search(t) and (_COVERAGE_PLACE.search(t) or _COVERAGE_PLACE_INDIC.search(t))
         and (_COVERAGE_AVAIL.search(t) or _COVERAGE_AVAIL_INDIC.search(t)) and "address" not in p.intents))
     if coverage and not (p.has_schedule or p.has_address or p.intents & {"prepaid", "rto"}):
         p.intents.add("coverage_question")
         wants = False  # "where do you deliver?" is a question, not "deliver it again"
+    elif address_q and not (p.has_address or p.has_schedule or "address" in p.intents
+                            or _ADDRESS_PROBLEM.search(t) or p.intents & {"prepaid", "rto"}):
+        p.intents.add("address_question")
+        wants = False  # "yes, but I want to confirm the address" is not yet "deliver it again"
+    if not (p.line1 or p.pincode or p.bad_pincode or p.has_schedule):
+        m = _LANDMARK_ONLY.match(t)
+        if m and not _words_any_intent(t):
+            p.landmark = (m.group("a") or m.group("b") or m.group("c")).strip(" .")
+            p.intents.add("landmark_only")
+    if _OFFER_ADDRESS.search(t) and not (address_q or p.has_schedule):
+        p.intents.add("address")
+        p.intents.discard("reattempt")
+        wants = False
+    complaint = bool(_COMPLAINT.search(t) or _COMPLAINT_TA.search(t))
+    if complaint and not (p.intents & {"needs_person"}):
+        p.intents.add("complaint")
+        if "rto" not in p.intents:
+            wants = True
+    if _OTHER_ADDRESS.search(t) and not p.has_schedule:
+        p.intents.add("address")
+        p.intents.discard("coverage_question")
+        p.intents.discard("reattempt")
+        wants = False
+    if (_WHEN_Q.search(t) or _WHEN_Q_TA.search(t)) and not p.intents & {
+            "rto", "prepaid", "address", "coverage_question", "address_question"}:
+        wants = True
+    if _NO_CASH.search(t) and not (p.has_schedule or p.intents & {"prepaid", "rto"}):
+        p.intents.add("no_cash")
+        wants = False
+    if (_SOMEONE_ELSE.search(t) or _SOMEONE_ELSE_TA.search(t)) and not p.intents & {"rto", "prepaid"}:
+        p.intents.add("someone_else")
+        wants = True
+    if (_WHO_Q.search(t) or _WHO_Q_TA.search(t)) and not (p.has_schedule or p.has_address):
+        p.intents.add("who_question")
+    if ((_SLOTS_Q.search(t) or _SLOTS_Q_TA.search(t)) and p.slot is None or _LATE_Q.search(t)
+            or _LATE_Q_TA.search(t)) and not p.has_address:
+        p.intents.add("slots_question")
+    p.address_ok = bool(_ADDRESS_OK.search(t)) and not (p.has_address or _ADDRESS_PROBLEM.search(t))
+    if _ADDRESS_NOT_OK.search(t):
+        p.address_ok = False
+        p.intents.add("address")
+        p.intents.discard("address_question")
+        wants = False
+    if _COURIER_CALL_Q.search(t) or _COURIER_CALL_Q_TA.search(t):
+        p.intents.add("courier_call_question")
+        p.intents.discard("human")  # "is the courier going to call me first?" is not "call me"
+        wants = False
+    if _COURIER_CONTACT.search(t):
+        p.intents.add("courier_contact")
+        wants = False
+    if _PICKUP.search(t) and not p.intents & {"rto"}:
+        p.intents.add("pickup")
+        wants = False
+    if _CHARGE_Q.search(t) and not p.has_schedule:
+        p.intents.add("item_question")
+        wants = False
+    if _PHONE_Q.search(t) and not (p.has_address or p.has_schedule or p.pincode):
+        p.intents.add("phone_question")
+        wants = False
     if _OFF_TOPIC.search(t) and not (wants or p.has_address or p.intents & {"prepaid", "rto"}):
         # "What is the cricket score today?" mentions a day but is not a booking.
         p.intents.add("off_topic")
@@ -662,6 +957,7 @@ def parse_message(text: str) -> Parse:
     elif (wants and "rto" not in p.intents) or (p.has_schedule and "rto" not in p.intents):
         # "I don't want it" contains "want it": a refusal never also counts as wanting a re-attempt.
         p.intents.add("reattempt")
+    p.soft_reattempt = "reattempt" in p.intents and not (_WANT.search(t) or p.has_schedule)
     if _DISCOUNT.search(t):
         p.intents.add("discount")
     if _ABUSE.search(t) or _ABUSE_TA.search(t):
@@ -675,12 +971,50 @@ def parse_message(text: str) -> Parse:
 
     # Yes/no: a negative word inside a sentence with real content ("cash nahi tha, online pay?") is not a "no".
     p.no = bool(_NO.search(t) or _NO_WHOLE.match(t))
-    p.yes = bool(_YES.search(t) or _YES_WHOLE.match(t)) and not p.no
+    ty = _RIGHT_NOW.sub(" ", t)  # "right now", "right away" are not a yes
+    if p.intents & {"complaint", "no_cash"} and "address" not in p.intents:
+        p.no = False  # "aaya hi nahi" / "cash nahi hai" is a complaint or a reason, not a no
+    if _WHY_NOT_END.search(t) and (_YES.search(ty) or _YES_WHOLE.match(ty) or _WHY_NOT_END.match(t)):
+        p.no = False  # "हाँ, क्यों नहीं" / "haan, kyun nahi" is a yes
+    p.yes = bool(_YES.search(ty) or _YES_WHOLE.match(ty) or _WHY_NOT_END.match(t)) and not p.no
     p.hesitant = bool(_HESITATE.search(t) or _HESITATE_TA.search(t))
     p.change_request = bool(_CHANGE_REQUEST.search(t))
     if p.no and _YES.search(t) and re.search(r"(sahi|सही|correct|theek|ठीक)\s*(nahi?n?|नहीं|not)", t, re.IGNORECASE):
         p.yes = False
+    # A yes-word inside a question is not a yes: "is my phone number correct?", "correct?", "சரியா?".
+    p.question = bool(_QUESTION_START.match(t) or _QUESTION_TA.search(t)
+                      or (t.rstrip().endswith("?") and not _starts_with_yes(t)))
+    if "address_question" in p.intents and not (_starts_with_yes(t) and not _WANTS_TO_SEE.search(t)):
+        p.yes = False  # "address confirm karna hai" asks to see the address; it is not a yes to our proposal
+    if p.question:
+        p.asked_back = bool(p.yes or _QUESTION_TA.search(t) or _ASKED_BACK.match(t)) and not p.intents
+        p.yes = False
+    if p.yes:
+        # "The address is correct" with no other yes-word: a yes about the address, not about the proposal.
+        for about, pattern in (("address", _ADDRESS_OK), ("phone", _PHONE_OK)):
+            if pattern.search(t) and not (_YES.search(pattern.sub(" ", t)) or _YES_WHOLE.match(pattern.sub(" ", t))):
+                p.yes_about = about
+                break
     return p
+
+
+# "...but I want to confirm the address first", "pehle address batao": wants to see it before saying yes.
+_WANTS_TO_SEE = _words("karna", "karni", "pehle", "first", "before", "but", "lekin", "want", "wanna", "need",
+                       "let me", "chahta", "chahti", "पहले", "करना", "लेकिन", "முதல்ல", "முதலில்")
+
+
+def _words_any_intent(t: str) -> bool:
+    """A landmark message holds no outcome words ("near SBI ATM, return it" is not only a landmark)."""
+    return bool(_RTO_STRONG.search(t) or _RTO.search(t) or _PREPAID.search(t) or _HUMAN.search(t))
+
+
+_STRONG_YES_START = re.compile(
+    r"^\W*(yes+|yeah|yep|yup|ya|haan|haa|han|ji haan|ji|sure|confirm(ed)?|हाँ|हां|जी|ஆம்|ஆமாம்|ஆமா)(?!\w)", re.IGNORECASE)
+
+
+def _starts_with_yes(t: str) -> bool:
+    """'correct?', 'theek hai?', 'ok?' ask back; 'yes, can the courier call first?' is a yes with a question."""
+    return bool(_STRONG_YES_START.match(t))
 
 
 def looks_like_address(text: str) -> bool:

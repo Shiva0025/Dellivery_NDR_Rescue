@@ -88,6 +88,8 @@ class Turn:
     """One bot turn: reads and updates the conversation, returns the messages to send."""
 
     def __init__(self, ctx: TurnContext):
+        self.answered = False
+        self.bare_ack = False
         self.ctx = ctx
         self.conv = ctx.conv
         self.ndr = ctx.ndr
@@ -112,6 +114,8 @@ class Turn:
         return self.sd.get("pending")
 
     def say(self, key: str, **params: object) -> None:
+        if key.startswith("info."):
+            self.answered = True  # this turn answered a question: no "didn't understand" after it
         self.out.append(tpl.render(self._variant(key), self.lang, **params))
 
     def _variant(self, key: str) -> str:
@@ -169,6 +173,15 @@ class Turn:
         return tpl.address_text(self.draft["line1"], self.draft.get("landmark"), self.address_city(),
                                 self.draft["pincode"], self.lang)
 
+    def _say_address_on_file(self) -> None:
+        a = self.ndr.address or {}
+        line1, pincode = str(a.get("line1") or "").strip(), str(a.get("pincode") or "").strip()
+        if line1 and pincode:
+            self.say("info.address_on_file", address=tpl.address_text(line1, a.get("landmark") or None,
+                                                                      a.get("city") or None, pincode, self.lang))
+        else:
+            self.say("info.address_unknown")
+
     def item_text(self) -> str:
         names = [f"{i.get('qty', 1)} x {i.get('name')}" if int(i.get("qty", 1) or 1) > 1 else str(i.get("name"))
                  for i in (self.ndr.items or [])]
@@ -195,6 +208,8 @@ class Turn:
             self.say("ask.choice_cod")
         elif pending == "address":
             self.say("ask.address")
+        elif pending == "address_check":
+            self.say("ask.address_check" if self.rules.allows("address") else "ask.address_check.no_address")
         elif pending == "pincode":
             self.say("ask.pincode_missing")
         elif pending == "address_or_rto":
@@ -314,7 +329,7 @@ class Turn:
             self.event("CUSTOMER_REPLIED", actor="customer")
 
         p = parse_message(text)
-        if self.pending == "address":
+        if self.pending == "address" or (self.pending == "address_check" and not p.has_schedule):
             read_street(text, p)  # we asked for the street: "14 Brigade Road" is an answer, pincode or not
         if p.language:
             conv.language = p.language
@@ -356,8 +371,15 @@ class Turn:
 
     async def _dialogue(self, p: Parse) -> None:
         conv = self.conv
+        # A bare "ok" to a question that wants details (a day, an address) is not "didn't understand".
+        self.bare_ack = (p.yes or p.asked_back) and not (
+            p.intents or p.has_schedule or p.has_address or p.pincode or p.landmark)
         if "human" in p.intents:
             self._handoff("customer_asked_human")
+            return
+        if p.intents & {"courier_contact", "pickup"}:
+            # The courier's number or a pickup from the hub: the bot cannot arrange either, a person can.
+            self._handoff("courier_contact" if "courier_contact" in p.intents else "hub_pickup")
             return
         if "needs_person" in p.intents:
             self._handoff("needs_person_check")  # already received or paid, or a damaged or wrong item
@@ -389,6 +411,60 @@ class Turn:
             if not self._actionable(p) and not (p.yes or p.no):
                 self.ask(self.pending or "choice")
                 return
+        info = False
+        if "who_question" in p.intents:
+            self.say("info.who", brand=self.ndr.brand, item=self.item_text())
+            info = True
+        if "slots_question" in p.intents:
+            self.say("info.slots", windows=tpl.windows_list(self.ctx.windows, self.lang))
+            info = True
+        if "courier_call_question" in p.intents:
+            self.say("info.courier_call")
+            info = True
+        if "phone_question" in p.intents or p.yes_about == "phone":
+            self.say("info.phone")
+            info = True
+        if "someone_else" in p.intents:
+            cod = (self.ndr.payment_mode or "").upper() == "COD" and self.ndr.cod_amount
+            self.say("info.someone_else.cod" if cod else "info.someone_else", amount=self.ndr.cod_amount)
+            info = True
+        if "no_cash" in p.intents and not self._actionable(p) and not p.yes and self.draft.get("action") != "prepaid":
+            # "I don't have cash right now": pay online, another day, or return (as the brand allows).
+            if self.pending == "confirm" or not self.draft.get("action"):
+                self.draft = {}
+                self.conv.state = "COLLECTING"
+                self.ask("choice_cod" if (self.ndr.payment_mode or "").upper() == "COD" else "choice")
+                return
+        if info and not self._actionable(p):
+            self.ask(self.pending or "choice")
+            return
+        if "complaint" in p.intents:
+            # "The courier never came", "nobody called me", "आया ही नहीं": say sorry, then carry on.
+            self.say("info.sorry_missed")
+            if (self.pending in ("confirm", "change", "address_check") and not (p.has_schedule or p.has_address)
+                    and not (p.yes and p.yes_about is None)):
+                self.ask(self.pending)
+                return
+        if "address_question" in p.intents and not (self.pending == "confirm" and p.yes
+                                                    and self.draft.get("action") == "address"):
+            # "Can you give my address?": show the address on file and ask whether it is right. The draft is
+            # untouched, so a "yes" before it ("yes, but confirm the address") is not taken as a booking.
+            d = self.draft
+            new_details = any(d.get(k) for k in ("line1", "pincode", "bad_pincode"))
+            if d.get("action") == "address" and new_details:
+                if not (self.pending == "confirm" and p.yes):
+                    self.ask(self.pending or "confirm")  # a new address is on its way: repeat our question
+                    return
+                p.intents.discard("address_question")  # "yes, confirm the address": a yes to the new address
+            self._say_address_on_file()
+            if self.pending in ("address", "pincode", "address_or_rto") or not d.get("action"):
+                # Nothing new collected yet (an address-issue chat starts here): is the address we have right?
+                self.draft = {}
+                self.conv.state = "COLLECTING"
+                self.ask("address_check")
+            else:
+                self.ask(self.pending or "choice")
+            return
         if "coverage_question" in p.intents:
             # Only asked with no outcome, day or address in the message: answer it and repeat our question,
             # leaving the draft as it was (an "ok" in it is not a yes to a proposal).
@@ -403,7 +479,41 @@ class Turn:
             # "haan bhej do" ("yes, send it") at a prepaid or address confirmation is a yes, not a new
             # request for a delivery date.
             p.intents.discard("reattempt")
+        no_new_address = not (p.line1 or p.pincode or p.bad_pincode or p.landmark)
+        if (pending == "address" and no_new_address and not (p.has_schedule or p.address_ok or self.draft.get("line1"))
+                and self._requested_action(p) == "reattempt"):
+            # Asked for a new address, the customer answers "nobody called me", "kab aaoge?", "my brother will
+            # take it": before any date, check that the address on file is right (the courier could not find it).
+            self._say_address_on_file()
+            self.draft = {}
+            self.ask("address_check")
+            return
+        if pending != "confirm" and p.address_ok and no_new_address and (
+                self.draft.get("action") in (None, "address") and not self.draft.get("line1")):
+            # "Same address", "the address is correct": deliver again to the address we have.
+            self.draft = {"action": "reattempt"}
+            p.yes = False
+        if "landmark_only" in p.intents and self.draft.get("action") in (None, "address") and pending != "confirm":
+            # "Landmark is Apollo pharmacy": the address on file with this landmark, confirmed like any address.
+            a = self.ndr.address or {}
+            if not self.draft.get("line1") and a.get("line1") and a.get("pincode") and self.rules.allows("address"):
+                self.draft = {"action": "address", "line1": str(a["line1"]), "pincode": str(a["pincode"]),
+                              "city": a.get("city"), "landmark": p.landmark}
+                await self._next_step()
+                return
         changed = self._merge(p)
+
+        if pending == "address_check" and not changed:
+            # The answer to "is that address right?": no means a new address; yes means a day and time.
+            if p.no:
+                self.draft = {"action": "address"}
+                if not self.rules.allows("address"):
+                    self._brand_handoff()
+                    return
+                self.ask("address")
+                return
+            if p.yes and not self.draft.get("action"):
+                self.draft["action"] = "reattempt"
 
         if pending == "change" and not changed and not p.yes:
             self._unclear()
@@ -418,7 +528,11 @@ class Turn:
             return
         if pending == "confirm" and self.draft.get("action"):
             # "ok wait", "not sure", "I'll confirm later" carry a yes-word but are not a yes: nothing is written.
-            yes = p.yes and not (p.hesitant or p.change_request)
+            # Nor are a question ("is my phone number correct?") or a yes about something else ("the address
+            # is correct" at a date or return confirmation).
+            about_other = p.yes_about is not None and not (
+                p.yes_about == "address" and self.draft["action"] == "address")
+            yes = p.yes and not (p.hesitant or p.change_request or p.question or about_other)
             if changed:
                 await self._next_step()
             elif yes and not self.rules.allows(self.draft["action"]):
@@ -429,6 +543,12 @@ class Turn:
                 self.say("ask.change")
                 self.sd["pending"] = "change"
                 conv.state = "COLLECTING"
+            elif (about_other or p.address_ok or p.asked_back or self.answered or p.has_schedule
+                  or self._requested_action(p) == self.draft["action"]
+                  or p.intents & {"complaint", "thanks", "greeting", "no_cash"}):
+                # Answered something else, said thanks, or repeated what we proposed: the same question
+                # again, nothing written.
+                self.ask("confirm")
             else:
                 self._unclear()
             return
@@ -459,7 +579,8 @@ class Turn:
             return "prepaid"
         if "reattempt" in p.intents or p.has_schedule:
             return "reattempt"
-        if self.pending in ("address", "pincode", "address_or_rto") and (p.line1 or p.pincode or p.bad_pincode):
+        if (self.pending in ("address", "pincode", "address_or_rto", "address_check")
+                and (p.line1 or p.pincode or p.bad_pincode)):
             return "address"  # an address (or just a pincode) given in answer to our address question
         return None
 
@@ -691,10 +812,30 @@ class Turn:
     def _after_resolved(self, p: Parse) -> None:
         final = self.conv.final_outcome
         asked = self._requested_action(p)
+        if asked == "reattempt" and not p.has_schedule and (p.soft_reattempt or p.question or "complaint" in p.intents):
+            asked = None  # "kab aayega?", "my brother will take it" after a booking ask nothing new
         new_details = p.has_schedule or p.has_address
         if asked and (asked != final or new_details):
             self._handoff("change_after_resolved", key="resolved.change")
             return
+        if p.intents & {"courier_contact", "pickup", "human"}:
+            self._handoff("courier_contact" if "courier_contact" in p.intents else "customer_asked_human")
+            return
+        if "complaint" in p.intents:
+            self.say("info.sorry_missed")
+        if "who_question" in p.intents:
+            self.say("info.who", brand=self.ndr.brand, item=self.item_text())
+        if "slots_question" in p.intents:
+            self.say("info.slots", windows=tpl.windows_list(self.ctx.windows, self.lang))
+        if "phone_question" in p.intents:
+            self.say("info.phone")
+        if "courier_call_question" in p.intents:
+            self.say("info.courier_call")
+        if "someone_else" in p.intents and final in ("reattempt", "address"):
+            cod = (self.ndr.payment_mode or "").upper() == "COD" and self.ndr.cod_amount
+            self.say("info.someone_else.cod" if cod else "info.someone_else", amount=self.ndr.cod_amount)
+        if "address_question" in p.intents and final != "address":
+            self._say_address_on_file()
         if "item_question" in p.intents:
             amount_part = (tpl.render("info.cod_amount", self.lang, amount=self.ndr.cod_amount)
                            if (self.ndr.payment_mode or "").upper() == "COD" and self.ndr.cod_amount else "")
@@ -719,12 +860,29 @@ class Turn:
     # ------------------------------------------------------------------ guard rails
 
     def _unclear(self) -> None:
+        if self.answered or self.bare_ack:
+            self.ask(self.pending or "choice")  # we answered their question; now our open question again
+            return
         self.conv.unclear_count += 1
         if self.conv.unclear_count >= MAX_UNCLEAR:
             self._handoff("unclear_repeated")
             return
         self.say("clarify")
+        if self.conv.unclear_count == 1:
+            self._say_help()  # the first time: who we are and what the customer can ask for
         self.ask(self.pending or "choice")
+
+    def _say_help(self) -> None:
+        options = ["day"]
+        if self.rules.allows("address"):
+            options.append("address")
+        if self.rules.allows("prepaid") and (self.ndr.payment_mode or "").upper() == "COD":
+            options.append("prepaid")
+        if self.rules.allows("rto"):
+            options.append("rto")
+        options.append("human")
+        self.say("clarify.help", brand=self.ndr.brand,
+                 options=tpl.join_or([tpl.help_option(o, self.lang) for o in options], self.lang))
 
     def _brand_handoff(self) -> None:
         """The customer wants an outcome this brand's bot may not book: nothing is written, ops decide."""

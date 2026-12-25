@@ -192,6 +192,18 @@ Implementation notes (Day 2, `app/agent/engine.py`):
   - Unlike a HELP handoff, the bot keeps control, so a customer who replies late is still answered.
   - The local opt-out list is checked before the reminder, so a STOP from the same phone number in another conversation blocks it.
 - **Several intents in one message.** Each part gets its own sentence, and all of them go in **one** outgoing message. For example, an item question plus a booking gives "Your order is Kurta, ₹499…" followed by "Confirm: tomorrow, evening…?".
+- **Questions the customer asks (Day 5).** Each gets a template answer, then the open question again; none of them changes the draft:
+  - what was ordered and how much to pay;
+  - the address on file ("can you give my address?"), followed by "if it is right, a day and time; if not, the correct address";
+  - which areas we deliver to (the TMS checks one pincode at a time);
+  - who is writing ("is this a scam?"), the time windows, and the phone number (cannot be checked or changed in the chat).
+
+  A complaint ("the courier never came", "आया ही नहीं") gets an apology and a new day, never a return offer. "My brother will receive it" is fine, and the cash amount is mentioned. A landmark alone proposes the address on file with that landmark, confirmed like any new address. The first message the bot does not understand also says what it can help with, listing only the outcomes the brand allows.
+- **What counts as a yes at the confirmation.** A yes-word is not enough. The bot asks again, and writes nothing, when the message:
+  - hesitates ("ok wait", "not sure");
+  - asks for a change;
+  - is a question ("is my phone number correct?", "correct?", "சரியா?");
+  - says yes only about something else ("the address is correct" at a date or return; it is a yes at a new-address confirmation).
 
 ### Opener by reason code (the first message always states why delivery failed)
 

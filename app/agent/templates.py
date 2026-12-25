@@ -155,7 +155,92 @@ T: dict[str, dict[str, str]] = {
         "hi": "क्या आप कोई दूसरा पता दे सकते हैं, या हम ऑर्डर वापस भेज दें?",
         "ta": "டெலிவரி செய்யக்கூடிய வேறு முகவரி தர முடியுமா, அல்லது ஆர்டரைத் திருப்பி அனுப்பலாமா?",
     },
+    "ask.address_check": {
+        "en": "If the address we have is right, tell us a day and time for the delivery. If not, send the correct "
+              "full address with the 6-digit pincode.",
+        "hinglish": "Agar hamare paas wala address sahi hai, to delivery ke liye din aur time bataiye. Agar nahi, to "
+                    "6-digit pincode ke saath sahi poora address bhejiye.",
+        "hi": "अगर हमारे पास वाला पता सही है, तो डिलीवरी के लिए दिन और समय बताइए। अगर नहीं, तो 6 अंकों के पिनकोड "
+              "के साथ सही पूरा पता भेजिए।",
+        "ta": "எங்களிடம் உள்ள முகவரி சரி என்றால், டெலிவரிக்கு நாள் மற்றும் நேரத்தைச் சொல்லுங்கள். "
+              "இல்லையென்றால், 6 இலக்க பின்கோடுடன் சரியான முழு முகவரியை அனுப்புங்கள்.",
+    },
+    "ask.address_check.no_address": {
+        "en": "If the address we have is right, tell us a day and time for the delivery. If not, our support team "
+              "will help you.",
+        "hinglish": "Agar hamare paas wala address sahi hai, to delivery ke liye din aur time bataiye. Agar nahi, to "
+                    "hamari support team aapki madad karegi.",
+        "hi": "अगर हमारे पास वाला पता सही है, तो डिलीवरी के लिए दिन और समय बताइए। अगर नहीं, तो हमारी सपोर्ट टीम "
+              "आपकी मदद करेगी।",
+        "ta": "எங்களிடம் உள்ள முகவரி சரி என்றால், டெலிவரிக்கு நாள் மற்றும் நேரத்தைச் சொல்லுங்கள். "
+              "இல்லையென்றால், எங்கள் உதவிக் குழு உங்களுக்கு உதவும்.",
+    },
     # ------------------------------------------------------------------ information
+    "info.who": {
+        "en": "This is {brand} delivery support, writing about your order ({item}): our courier could not deliver "
+              "it. This is an automated chat; you can ask for a person at any time.",
+        "hinglish": "Yeh {brand} delivery support hai. Aapke order ({item}) ke baare mein message kar rahe hain: "
+                    "hamara courier ise deliver nahi kar paaya. Yeh automated chat hai; aap kabhi bhi kisi vyakti se "
+                    "baat karne ko keh sakte hain.",
+        "hi": "यह {brand} डिलीवरी सपोर्ट है। आपके ऑर्डर ({item}) के बारे में संदेश भेज रहे हैं: हमारा कूरियर इसे "
+              "डिलीवर नहीं कर पाया। यह ऑटोमेटेड चैट है; आप कभी भी किसी व्यक्ति से बात करने को कह सकते हैं।",
+        "ta": "இது {brand} டெலிவரி உதவி மையம். உங்கள் ஆர்டர் ({item}) பற்றி எழுதுகிறோம்: எங்கள் கூரியரால் அதை "
+              "டெலிவரி செய்ய முடியவில்லை. இது தானியங்கி உரையாடல்; எப்போது வேண்டுமானாலும் ஒருவரிடம் பேசக் கேட்கலாம்.",
+    },
+    "info.slots": {
+        "en": "Our delivery time windows are {windows}.",
+        "hinglish": "Hamare delivery time slots hain: {windows}.",
+        "hi": "हमारे डिलीवरी के समय हैं: {windows}।",
+        "ta": "எங்கள் டெலிவரி நேரங்கள்: {windows}.",
+    },
+    "info.someone_else": {
+        "en": "Please make sure someone is at the address to receive it.",
+        "hinglish": "Kripya dhyan rakhiye ki address par koi ise lene ke liye maujood ho.",
+        "hi": "कृपया ध्यान रखिए कि पते पर कोई इसे लेने के लिए मौजूद हो।",
+        "ta": "இதைப் பெற முகவரியில் யாராவது இருப்பதை உறுதிசெய்யுங்கள்.",
+    },
+    "info.someone_else.cod": {
+        "en": "Please make sure someone is at the address to receive it and pay ₹{amount}.",
+        "hinglish": "Kripya dhyan rakhiye ki address par koi ise lene aur ₹{amount} dene ke liye maujood ho.",
+        "hi": "कृपया ध्यान रखिए कि पते पर कोई इसे लेने और ₹{amount} देने के लिए मौजूद हो।",
+        "ta": "இதைப் பெற்று ₹{amount} செலுத்த முகவரியில் யாராவது இருப்பதை உறுதிசெய்யுங்கள்.",
+    },
+    "info.courier_call": {
+        "en": "Please keep your phone reachable around the delivery time, in case the courier calls.",
+        "hinglish": "Delivery ke time apna phone chalu rakhiye, courier call kar sakta hai.",
+        "hi": "डिलीवरी के समय अपना फ़ोन चालू रखिए, कूरियर फ़ोन कर सकता है।",
+        "ta": "டெலிவரி நேரத்தில் உங்கள் போனை ஆன் செய்து வையுங்கள்; கூரியர் அழைக்கலாம்.",
+    },
+    "info.phone": {
+        "en": "I can't check or change the phone number in this chat.",
+        "hinglish": "Is chat mein hum phone number check ya change nahi kar sakte.",
+        "hi": "इस चैट में हम फ़ोन नंबर जाँच या बदल नहीं सकते।",
+        "ta": "இந்த உரையாடலில் தொலைபேசி எண்ணைச் சரிபார்க்கவோ மாற்றவோ முடியாது.",
+    },
+    "info.sorry_missed": {
+        "en": "Sorry about the missed delivery.",
+        "hinglish": "Delivery miss hone ke liye maafi chahte hain.",
+        "hi": "डिलीवरी न हो पाने के लिए माफ़ी चाहते हैं।",
+        "ta": "டெலிவரி தவறியதற்கு மன்னிக்கவும்.",
+    },
+    "clarify.help": {
+        "en": "I'm the {brand} delivery assistant. I can help with {options}.",
+        "hinglish": "Hum {brand} ke delivery assistant hain. Hum in mein madad kar sakte hain: {options}.",
+        "hi": "हम {brand} के डिलीवरी असिस्टेंट हैं। हम इनमें मदद कर सकते हैं: {options}।",
+        "ta": "நாங்கள் {brand} டெலிவரி உதவியாளர். இவற்றில் உதவ முடியும்: {options}.",
+    },
+    "info.address_on_file": {
+        "en": "The address we have for this order is: {address}.",
+        "hinglish": "Is order ke liye hamare paas yeh address hai: {address}.",
+        "hi": "इस ऑर्डर के लिए हमारे पास यह पता है: {address}।",
+        "ta": "இந்த ஆர்டருக்கு எங்களிடம் உள்ள முகவரி: {address}.",
+    },
+    "info.address_unknown": {
+        "en": "We don't have a full address for this order.",
+        "hinglish": "Is order ke liye hamare paas poora address nahi hai.",
+        "hi": "इस ऑर्डर के लिए हमारे पास पूरा पता नहीं है।",
+        "ta": "இந்த ஆர்டருக்கு எங்களிடம் முழு முகவரி இல்லை.",
+    },
     "info.coverage": {
         "en": "I can't share a list of the areas we deliver to, but I can check any full address you send, "
               "with its 6-digit pincode.",
@@ -550,6 +635,22 @@ def windows_list(windows: dict[str, SlotWindow], lang: str, only: list[str] | No
             unit = {"hinglish": "baje", "hi": "बजे", "ta": "மணி"}[lang]
             items.append(f"{label} ({_h(w.start_hour)}–{_h(w.end_hour)} {unit})")
     return join_or(items, lang)
+
+
+_HELP_OPTION = {
+    "en": {"day": "a new delivery day and time", "address": "a corrected address", "prepaid": "paying online",
+           "rto": "returning the order", "human": "talking to a person"},
+    "hinglish": {"day": "delivery ka naya din aur time", "address": "sahi address", "prepaid": "online payment",
+                 "rto": "order wapas bhejna", "human": "kisi vyakti se baat"},
+    "hi": {"day": "डिलीवरी का नया दिन और समय", "address": "सही पता", "prepaid": "ऑनलाइन भुगतान",
+           "rto": "ऑर्डर वापस भेजना", "human": "किसी व्यक्ति से बात"},
+    "ta": {"day": "புதிய டெலிவரி நாள் மற்றும் நேரம்", "address": "சரியான முகவரி", "prepaid": "ஆன்லைன் கட்டணம்",
+           "rto": "ஆர்டரைத் திருப்பி அனுப்புதல்", "human": "ஒருவரிடம் பேசுதல்"},
+}
+
+
+def help_option(option: str, lang: str) -> str:
+    return _HELP_OPTION.get(lang, _HELP_OPTION["en"])[option]
 
 
 def join_or(items: list[str], lang: str) -> str:
