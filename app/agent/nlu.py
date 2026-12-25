@@ -173,6 +173,24 @@ _COVERAGE_Q = _words(
     r"எங்கெல்லாம்", r"எந்த (பகுதி|இட|ஊர்|பின்கோடு)", r"எங்கு (டெலிவரி|அனுப்ப)",
     prefix=True,
 )
+# The same question in other words ("can you list out what are address available for delivery?", "is delivery
+# available in my area?"): a question with a place word and an availability word, and no day, slot or address.
+_COVERAGE_PLACE = _words(
+    r"address(es)?", r"areas?", r"pin ?codes?", r"places?", r"locations?", "cities", "city", r"localit(y|ies)",
+    r"zones?", "jagah", r"ilaa?ke?",
+)
+_COVERAGE_PLACE_INDIC = _words("इलाक", "जगह", "पते", "पता", "क्षेत्र", "பகுதி", "இடங்க", "முகவரி", "ஊர்", prefix=True)
+_COVERAGE_AVAIL = _words(
+    "available", "serviceable", "covered", "deliverable", r"deliver(y|ed|ing|ies)?(?! address)", "service", "uplabdh",
+)
+_COVERAGE_AVAIL_INDIC = _words("उपलब्ध", "डिलीवरी", "டெலிவரி", "கிடைக்கு", prefix=True)
+_QUESTION_FORM = re.compile(
+    r"\?|^\s*(can|could|would|will|is|are|do|does|what|which|where|list|tell|show|kya|kahan|kaun|kaunse|konse|kis"
+    r"|क्या|कौन|कहाँ|किन|எந்த|எங்கே)\b",
+    re.IGNORECASE,
+)
+# "Can you deliver at the same address?" is a re-attempt, not a coverage question.
+_SAME_ADDRESS = _words(r"(same|old|existing|current|previous|purane|purana|wahi|usi) (address|pata|jagah)")
 _ADDRESS_WORDS = _words(
     "address", r"house (no|number)", r"flat (no|number)", r"ghar ka (number|pata)", "landmark", "location",
     r"पता (गलत|बदल|सही नहीं)", "पता", "முகவரி", "pincode", "pin code", "पिनकोड", "பின்கோடு",
@@ -630,7 +648,10 @@ def parse_message(text: str) -> Parse:
         p.did_not_order = bool(_DID_NOT_ORDER.search(t))
     elif _RTO.search(t) and not p.has_schedule:
         p.intents.add("rto")
-    if _COVERAGE_Q.search(t) and not (p.has_schedule or p.has_address or p.intents & {"prepaid", "rto"}):
+    coverage = not _SAME_ADDRESS.search(t) and (bool(_COVERAGE_Q.search(t)) or bool(
+        _QUESTION_FORM.search(t) and (_COVERAGE_PLACE.search(t) or _COVERAGE_PLACE_INDIC.search(t))
+        and (_COVERAGE_AVAIL.search(t) or _COVERAGE_AVAIL_INDIC.search(t)) and "address" not in p.intents))
+    if coverage and not (p.has_schedule or p.has_address or p.intents & {"prepaid", "rto"}):
         p.intents.add("coverage_question")
         wants = False  # "where do you deliver?" is a question, not "deliver it again"
     if _OFF_TOPIC.search(t) and not (wants or p.has_address or p.intents & {"prepaid", "rto"}):

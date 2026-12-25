@@ -181,3 +181,38 @@ def test_the_rate_limiter_keeps_a_margin_for_arrival_jitter():
 
     assert ARRIVAL_MARGIN_SECONDS >= 1
     assert limiter_for_key("tms_margin_check").window == 60 + ARRIVAL_MARGIN_SECONDS
+
+
+# Found on the live site on 25 Dec: the 23 Dec fix knew only some wordings. "Can you list out what are address
+# available for delivery?" was read as "deliver it again", and the bot offered days for the old address.
+@pytest.mark.parametrize("text", [
+    "can you list out what are address available for delivery ?", "is delivery available in my area",
+    "is my area serviceable?", "what are the areas available for delivery", "kaun kaun se area mein delivery hoti hai",
+    "konse address pe delivery ho sakti hai?", "क्या मेरे इलाके में डिलीवरी उपलब्ध है?",
+    "எந்த முகவரிகளுக்கு டெலிவரி கிடைக்கும்?",
+])
+def test_other_wordings_of_the_coverage_question(text):
+    p = parse_message(text)
+    assert "coverage_question" in p.intents and "reattempt" not in p.intents
+
+
+@pytest.mark.parametrize("text", [
+    "can you deliver it tomorrow?", "please deliver again", "can you deliver at the same address?",
+    "same address pe deliver kar do", "when will you deliver?", "is the delivery tomorrow evening?",
+])
+def test_requests_to_deliver_again_stay_requests(text):
+    p = parse_message(text)
+    assert "reattempt" in p.intents and "coverage_question" not in p.intents
+
+
+async def test_the_25_dec_live_conversation_keeps_asking_for_the_address(env):
+    ndr = env.fake.add_ndr("ADDRESS_ISSUE")
+    cid = (await env.start(ndr["awb"])).json()["conversation_id"]
+    reply = await say(env, cid, "can you list out what are address available for delivery ?")
+    assert reply.startswith(COVERAGE) and "Which day" not in reply
+    assert "full address" in reply  # the open question again: the address, not a day
+    assert env.fake.writes(ndr["awb"]) == []
+    assert "Is that correct?" in await say(env, cid, "Flat 12, 3rd Cross, MG Road, near Metro station, 560038")
+    assert (await say(env, cid, "yes")).startswith("Done!")
+    writes = env.fake.writes(ndr["awb"])
+    assert len(writes) == 1 and writes[0]["event"] == "ADDRESS_UPDATED"
