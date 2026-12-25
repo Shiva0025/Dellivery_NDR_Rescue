@@ -385,7 +385,49 @@ erDiagram
 
 ---
 
-## 9. Out of scope for the pilot
+## 9. What production would need
+
+The pilot is built to be correct on one free instance. This is what would change before real customers
+use it, in order. Everything below was checked in the code; none of it is built.
+
+**What stays the same.** The exactly-once write (a fixed idempotency key, a unique outbox row, and a
+reconcile before every retry) already works across several instances, because the guarantee lives in
+Postgres and the TMS, not in memory. Customer text stays templated, and PII masking and opt-out
+checks stay where they are.
+
+### Before the first real customer
+
+| Today (pilot) | Production | Why |
+|---|---|---|
+| A WhatsApp-style **web chat**. Nothing sends the customer its link; the console shows it | The WhatsApp Business Platform through a provider. The first message to a customer must be a pre-approved template carrying the failure reason. Free-form replies are allowed only within 24 hours of the customer's last message | The brief's channel. Our replies are already fixed templates, so getting them approved is a review, not a rewrite |
+| **Render free**: sleeps after 15 idle minutes and takes about 50 s to boot. Kept awake by pinging its own `/livez`, with an hourly GitHub check as backup | A paid always-on instance with a health check and automatic restart | The poller, reminders and outbox retries run inside the web process. While it sleeps, nobody is contacted, and the 30-minute contact target cannot hold |
+| **No alerting.** Logs go to stdout only. The overnight outage on 22–23 Dec and an invalid TMS key on 23 Dec (the poller got 401s) were found by hand | Alerts on: an outbox row still `PENDING` after 10 minutes (the customer was told it is being confirmed), any TMS 401, no poller pass in 5 minutes, an error rate above normal, and the oldest open handoff | A booking stuck in the outbox, or a dead key, silently stops rescues |
+| **One `SESSION_SECRET`** derives the Fernet key (stored TMS keys and phone numbers), the cookie signature, chat links and the webhook path | Separate keys from a secret manager, with rotation (Fernet supports several keys during a switch-over) | Today, changing the secret logs everyone out and makes every stored TMS key and phone number unreadable |
+| **Console logins** come from `CONSOLE_USERS`. Passwords are scrypt-hashed. The two demo logins are published on purpose. Login attempts are not rate-limited | Company single sign-on for the 40-person desk, one account per person, and a limit on failed logins | Every takeover and hand booking is already recorded with the person who did it; that is only useful with real identities |
+| **Data is kept forever**: encrypted phone numbers, addresses, transcripts. Chat links never expire | A retention period agreed with legal, then delete or anonymise; chat links expire when the conversation closes | Legal already restricts where phone numbers and addresses may go. How long we keep them is the next question |
+| `OPT_OUT_SCOPE=shipment` on the demo | `phone` (the default) | In the sandbox every NDR has the same phone number. Real STOPs must silence the person, not one parcel |
+
+### Before a second instance or more volume
+
+| Today (pilot) | Production | Why |
+|---|---|---|
+| **State in memory**: one lock per conversation and NDR, the TMS rate limiter, the live console feed, seed state and the poller's cache | Row locks in Postgres (`SELECT … FOR UPDATE`) for conversations, a shared rate limiter (one Postgres row or Redis per key), an advisory lock so only one instance runs the jobs, and `LISTEN/NOTIFY` for the live feed | With two instances, each limiter would allow 30 requests a minute (60 in all, so the TMS answers 429), both would run the poller and reminders, and a console tab would see only one instance's updates. Double booking is still impossible: the unique outbox key covers it |
+| A message turn **holds a database connection while it waits for the TMS** (for example, a pincode check). Verified up to 30 chats waiting on one key at once | Make TMS reads before the database session opens, as the opt-out read already is | Above that, the connection pool runs out before the TMS limit does |
+| **30 TMS requests a minute per key**, about 3 per conversation, so roughly 6 conversations a minute per key | A higher limit or a batch endpoint for production keys, agreed with the TMS team. Keep the priorities (writes first, then customer reads, then the poller) | With 2,000 brands and 18% of COD orders failing, the TMS limit, not this service, sets the pace |
+| The lock table is never pruned: one small lock per conversation stays in memory until a restart | Drop idle locks, or use the Postgres row locks above | Harmless for a pilot; it grows without bound at volume |
+| **Neon free**: 100 compute-hours a month, sleeps after 5 idle minutes | A paid plan with always-on compute and point-in-time restore | The jobs were written to send no SQL while idle so that they fit the free plan; an always-on database removes that constraint |
+
+### To prove it works
+
+| Today (pilot) | Production | Why |
+|---|---|---|
+| **Rules only**, LLM off (no budget). 300/300 pilot samples, but 51/60 on the first run of the holdout and 41/59 on the first tricky run: unseen wording is where it misses | Turn on the masked Claude fallback for turns the rules do not understand, and compare its accuracy and cost with the eval before keeping it | A miss is never unsafe (nothing is written without a clear yes), but every "Sorry, I didn't understand" costs a rescue |
+| **"Saved" means an outcome was booked.** The sandbox has no delivery events | Read the later delivery or RTO record from the TMS for every saved shipment | The client's targets are about results (RTO from 31% to below 24%, re-attempt success above 70%), and a booking is not a delivery |
+| Hindi, Hinglish and Tamil templates written by us | A native speaker reviews every template and brand variant before launch | Customers judge the brand by these sentences |
+
+---
+
+## 10. Out of scope for the pilot
 
 - A real WhatsApp or SMS provider
 - Payment collection, which belongs to the TMS
