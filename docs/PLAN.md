@@ -64,7 +64,7 @@
 - [x] Live check: 8 scenarios against the real sandbox, plus the production Docker image on Postgres.
 
 ### Day 3: Thu 24 Dec. Write-back, ingestion and the eval (done on Tue 22 Dec)
-- [x] Outbox with a unique key per NDR, reconcile-before-retry, and the eval path waiting synchronously (bounded) for write-back (M4).
+- [x] Outbox with a unique key per NDR, a read-back (reconcile) when every retry fails, and the eval path waiting synchronously (bounded) for write-back (M4).
 - [x] Append-only timeline, merged with the TMS `timeline[]`.
 - [x] Poller (all pages, dedupe) and a webhook receiver. The 30-min contact SLA is met by sending the opener on ingest.
 - [x] Reminder and handoff scheduler. Opt-out flow (TMS plus local), confirmed once.

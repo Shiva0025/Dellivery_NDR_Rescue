@@ -2,10 +2,11 @@
 
 **In short.** One FastAPI service finds failed cash-on-delivery attempts in a flaky TMS (poller plus
 webhook), runs a rules-first conversation per NDR in four languages, and writes the one agreed outcome back
-through an outbox with a fixed idempotency key and a reconcile read, so a lost acknowledgement never becomes
-a second booking. Postgres holds conversations, the outbox and the timeline; an ops console and a customer
-web chat are served by the same service. The sections below cover the diagram (§1), the sandbox's measured
-behaviour (§2), exactly-once write-back (§3), the conversation design (§4), privacy (§5), the data model
+through an outbox row per NDR with a fixed idempotency key, which the TMS deduplicates; if every retry fails
+and the write may have landed, the shipment is read back before the write is left pending. The LLM fallback
+is built but switched off on the deployed app. Postgres holds conversations, the outbox and the timeline; an ops console and a customer
+web chat are served by the same service. The sections below cover the diagram, end-to-end flow and
+deployment (§1), the sandbox's measured behaviour (§2), write-back and duplicate prevention (§3), the conversation design (§4), privacy (§5), the data model
 (§6), the console (§7), trade-offs (§8) and what production would need (§9).
 
 ## 1. System diagram
@@ -56,15 +57,75 @@ flowchart LR
   EVAL --> API
 ```
 
-**Proposed stack:**
+**Stack (as built):**
 
 - **Backend:** Python 3.12 + FastAPI, with SQLAlchemy and Alembic on Postgres.
 - **Front end:** plain HTML, CSS and JavaScript for the ops console and the customer chat (no build step), served by FastAPI from `app/static/` under a strict Content-Security-Policy (`script-src 'self'`, nothing inline). Decided on Day 4 instead of React: one free service serves everything, deploys stay fast, and every value is rendered with `textContent`.
 - **Live updates:** Server-Sent Events (SSE) fed by an in-memory change feed (`app/events.py`): a SQLAlchemy hook publishes the conversation and NDR ids of each commit, so no writer has to remember to announce changes, and an idle stream sends only heartbeats (no SQL, so the free database can sleep).
-- **Background jobs:** the poller, reminder and outbox jobs run inside the same process (one asyncio worker loop, with a Postgres advisory lock so only one instance runs them).
+- **Background jobs:** the poller, reminder and outbox jobs run inside the same web process (one asyncio worker loop). There is no cross-instance lock, so the app must run as a single instance (see §3, "Single instance").
 - **Deploy:** one Docker container on Render's free plan (Singapore), kept awake by the app pinging its own public `/livez` every 5 minutes, plus Neon's free Postgres (Singapore, Postgres 18) over a direct connection, defined in `render.yaml`. Render's own free Postgres expires after 30 days, before the deadline. Database access goes through psycopg 3. Unit tests run on SQLite: the schema uses only portable column types (JSON rather than JSONB or ARRAY), so the same models and migrations work on both.
 
 Vercel-only hosting was rejected. The service needs a long-running poller and timers, and the live link must answer the evaluator until 31 Jan.
+
+### End-to-end flow
+
+1. **Ingest** (`app/ingest.py`). Every 60 s the poller reads page 1 and the last two pages of `GET /v1/ndr`;
+   every 30 minutes it reads every page. The webhook only names an AWB, which is re-read with our own key.
+   New NDRs are stored once (keyed on `ndr_id`); NDRs older than `INGEST_MAX_AGE_HOURS` are skipped.
+2. **Open** (`app/agent/conversations.py`). A conversation is created and the opener for the reason code is
+   stored in the customer's language. The customer reads and answers it in the WhatsApp-style web chat at
+   `/chat/{token}`; the evaluator does the same through `/api/eval/*`.
+3. **Converse** (`app/agent/engine.py`). Each message takes a lock per conversation and per NDR, is parsed by
+   the rules NLU (`nlu.py`), moves the state machine (§4) and gets a template reply (`templates.py`, brand
+   rules from `brand.py`). Messages and timeline events are stored in Postgres.
+4. **Write back** (`app/agent/writeback.py`, §3). After a clear yes to the confirmation, one outbox row is
+   committed and the write is sent with its fixed idempotency key.
+5. **Background** (`app/jobs.py`). One loop sends the single reminder, hands silent conversations to ops,
+   retries parked writes and runs the poller.
+6. **Console** (`app/api/console.py`). Reads the same tables; open tabs get changes over SSE; the TMS timeline
+   is fetched only when a conversation is opened.
+
+A failed delivery resolved through the web chat, including a lost acknowledgement:
+
+```mermaid
+sequenceDiagram
+  participant T as Dellivery TMS
+  participant P as Poller
+  participant E as Conversation engine
+  participant D as Postgres
+  participant C as Customer (web chat)
+  P->>T: GET /v1/ndr (rate-limited pages)
+  T-->>P: NDR, reason CUSTOMER_NOT_REACHABLE
+  P->>D: store NDR and conversation (NDR_INGESTED)
+  P->>E: start conversation
+  E->>D: opener stored (CONTACTED)
+  E-->>C: opener in the customer's language
+  C->>E: tomorrow evening
+  E-->>C: To confirm - Tue 22 Dec, 4pm to 7pm. Is that correct?
+  C->>E: yes
+  E->>D: OUTCOME_CONFIRMED and outbox row PENDING (key ndr:id:reattempt:v1), committed
+  E->>T: POST /v1/shipments/{awb}/reattempt with Idempotency-Key
+  alt acknowledgement arrives
+    T-->>E: 200
+  else acknowledgement lost (timeout or 5xx)
+    E->>T: same request, same key (up to 6 attempts with backoff)
+    T-->>E: first response replayed for the repeated key
+  end
+  Note over T,E: If every attempt fails and the write may have landed,<br/>the engine reads GET /v1/shipments/{awb}.<br/>Outcome shown: DONE. Otherwise the row stays<br/>PENDING for the background worker.
+  E->>D: outbox DONE, TMS_WRITE_DONE, conversation RESOLVED
+  E-->>C: Done - booked for Tue 22 Dec, 4pm to 7pm
+```
+
+### Deployment
+
+| Part | What runs | Configured in |
+|---|---|---|
+| Web service | One Docker container on Render's free plan (Singapore). On start it runs `alembic upgrade head`, then uvicorn. Health check `/livez`; every push to `main` redeploys | `Dockerfile`, `render.yaml` |
+| Database | Neon free Postgres (Singapore) over a direct, non-pooled connection | `DATABASE_URL`, set by hand in Render |
+| Secrets | `DATABASE_URL` and `TMS_API_KEY` entered in Render; `SESSION_SECRET` and `PII_HASH_SALT` generated by Render | `render.yaml` (`sync: false`, `generateValue: true`) |
+| Keep-warm | The app GETs its own `/livez` every 5 minutes; a GitHub Actions job checks `/livez` hourly as a backup | `KEEP_WARM_MINUTES=5`, `.github/workflows/keep-warm.yml` |
+| CI | On every push: `ruff check`, `pytest` on Python 3.12, and a gitleaks secret scan | `.github/workflows/ci.yml` |
+| Demo settings | Eval endpoints on, reminder and handoff after 2 + 2 minutes, `INGEST_MAX_AGE_HOURS=2`, `OPT_OUT_SCOPE=shipment`, `LLM_ENABLED=false` | `render.yaml` |
 
 ---
 
@@ -100,7 +161,7 @@ The required guarantee: even if the TMS saves a booking and its reply is lost, t
    - A `DONE` row with a different payload is a conflict and goes to a human.
    - The version is bumped to `v2` only after a permanent 4xx. A rejected write booked nothing, so a new key cannot double-book.
 2. **Worker sends the write** with that key. It retries 5xx, timeouts and 429 with backoff and the **same key**.
-3. **If the result is ambiguous** (timeout or 5xx after the request may have landed), the worker calls `GET /v1/shipments/{awb}` before retrying. If the TMS already shows the outcome (`status == REATTEMPT_SCHEDULED` with the same date and slot, for example), the write is marked `CONFIRMED_BY_RECONCILE` and nothing more is sent.
+3. **If every attempt fails** and the request may have landed (a timeout or 5xx after it was sent), the shipment is read back once with `GET /v1/shipments/{awb}`. If the TMS already shows the outcome (`status == REATTEMPT_SCHEDULED` with the same date and slot, for example), the row becomes `DONE` and the timeline gets `TMS_WRITE_DONE` with `reconciled: true`. Otherwise the row stays `PENDING`. The retries before that do not read the shipment: they rely on the TMS replaying the response for the same key. A pending row is also read back before it may be replaced by a different payload.
 4. **On 2xx**, the outbox row becomes `DONE` and the timeline gets `TMS_WRITE_DONE`. **On 4xx**, the row becomes `FAILED_PERMANENT` and the timeline gets `TMS_WRITE_REJECTED`. 4xx errors are never retried. A `BAD_DATE`, `BAD_SLOT` or `NOT_SERVICEABLE` sends the customer back to choosing. Any other 4xx goes to a human.
    - Connect and pool timeouts cannot have reached the TMS, so they are retried without a reconcile.
 5. **Change of mind after a write** (for example, a new slot) is **not** automated in the pilot. It goes to a human. Same-key replay would ignore a new body, and a new key would double-book.
@@ -110,6 +171,14 @@ The eval endpoint runs step 2 synchronously, so its reply is sent only after the
 - The background worker (`app/jobs.py`) also retries it with the same key without waiting for a message, and the customer is told the result.
 
 Tests inject a lost acknowledgement, a commit followed by 500s, and 6 straight 500s. They also send two concurrent "yes" messages. Every case ends with exactly one `REATTEMPT_SCHEDULED` in the TMS.
+
+**What the one-write guarantee rests on.** (1) One outbox row per NDR and kind, enforced by a Postgres unique
+constraint and committed before the TMS sees anything; (2) one fixed idempotency key per NDR and action, reused
+by every retry from any request or the background worker; (3) the TMS replaying the first response for a
+repeated key. Point (3) was probed on the sandbox on 21 Dec (§2). The client said only "if you send an
+Idempotency-Key header we dedupe on our side" and named no expiry; background retries back off to every
+15 minutes, and a replay after many hours was not tested. A change of outcome after a write goes to a human
+(step 5), so a second key for the same NDR is never sent automatically.
 
 ### Under load (local load test, Day 5: `loadtest/`, results in `docs/LOADTEST.md`)
 
@@ -283,9 +352,10 @@ The original design follows. Its intent list became the template keys.
 
 ### Model and cost
 
-- **Default:** `claude-opus-5-5` at effort `low`, with prompt caching on the fixed system prompt and schema. Each conversation makes about 1–2 LLM calls, because the "yes" turn is handled by rules.
-- **Rough estimate:** about 1.5K input and 0.5K output tokens per call, so about $0.016 per call, about ₹3 per conversation and about **₹4–6 per rescued shipment**. That is under the ₹10 target.
-- **Alternative:** `claude-haiku-5-5` costs about 40× less. Whether to switch is decided by **measured** eval accuracy, not assumed.
+- **Deployed configuration:** `LLM_ENABLED=false` (no budget), so the live app makes **0** LLM calls and its cost per saved shipment is ₹0. The rules alone pass all 300 pilot conversations.
+- **If enabled:** `claude-opus-5-5` at effort `low`, with prompt caching on the fixed system prompt and schema, called only for turns the rules do not understand.
+- **Unmeasured estimate (if enabled):** about 1.5K input and 0.5K output tokens per call, so about $0.016 per call. At 1–2 calls per conversation that is roughly **₹4–6 per rescued shipment**, under the ops head's ₹10 threshold. This has never been measured on real traffic.
+- **Alternative:** `claude-haiku-5-5` costs about 40× less. It has not been compared; the choice should be made on measured eval accuracy.
 - Every call is logged in `llm_calls` with token counts and INR cost, and the console shows **INR per rescued shipment**.
 
 ### Brand rules (G2, `app/agent/brand.py`)
@@ -437,15 +507,15 @@ erDiagram
   }
 ```
 
-- `TIMELINE_EVENT` is **append-only**. Types include `NDR_INGESTED`, `MSG_OUT`, `MSG_IN`, `REMINDER_SENT`, `OUTCOME_PROPOSED`, `OUTCOME_CONFIRMED`, `TMS_WRITE_ATTEMPT`, `TMS_WRITE_OK`, `TMS_WRITE_RECONCILED`, `TMS_WRITE_FAILED`, `HUMAN_TAKEOVER`, `HUMAN_RELEASE`, `OPTED_OUT`, `HANDED_OFF` and `CLOSED`. The console shows this merged with the TMS `timeline[]`.
+- `TIMELINE_EVENT` is **append-only**. The types written by the code are `NDR_INGESTED`, `CONTACTED`, `CUSTOMER_REPLIED`, `REMINDER_SENT`, `PINCODE_REJECTED`, `NO_PROMISE`, `BRAND_RULE`, `OUTCOME_CONFIRMED`, `TMS_WRITE_DONE` (with `reconciled` or `replayed` flags), `TMS_WRITE_PENDING`, `TMS_WRITE_REJECTED`, `RESOLVED`, `CLOSED_POLITE`, `OPTED_OUT`, `HANDED_OFF`, `TAKEN_OVER`, `RELEASED`, `AGENT_MESSAGE` and `AGENT_ACTION`. The console shows this merged with the TMS `timeline[]`.
 - **Metrics:**
   - contacted = conversations with an opener sent
-  - time to first contact = `opened_at − attempted_at`, shown as the median and as % within 30 min (the client's headline ask)
-  - resolved = state in {RESOLVED, OPTED_OUT, CLOSED_POLITE}
+  - time to first contact = `opened_at − attempted_at` of the NDR's first conversation, shown as % within 30 min (the client's headline ask)
+  - resolved = saved + RTO (NDRs with a booked final outcome)
   - **saved** = RESOLVED with action ∈ {reattempt, address, prepaid}. The outcome is *booked* in the TMS, and this is the "% rescued" in M5.
   - **delivered** = saved shipments that a **later TMS delivery event** confirms as delivered. This is the true re-attempt success (> 70% target). Per PDF p5, a booked slot alone does not prove success. The sandbox emits no delivery events, so this metric is defined and wired but only fills in production.
   - % rescued (booked) = saved / contacted
-  - time to resolve = `resolved_at − attempted_at`, shown as the median
+  - time to resolve = `resolved_at − opened_at` of the conversation that booked the outcome, shown as the median. It starts at the first message, not at the failed attempt (the client's target is measured from the attempt; see Known limitations in the README)
   - INR per saved shipment = Σ `llm_call.cost_inr` / saved
 
 ---
@@ -478,15 +548,18 @@ erDiagram
 |---|---|---|
 | Who writes the customer-facing text | Templates (LLM only extracts and picks from a wide intent set) | A free-form LLM reply is more natural but can promise discounts and is harder to test. Brands are "touchy about promises". The wide intent set (corrections, multi-intent, questions about the item, unclear input) handles hard cases without free text |
 | Ingestion | Poll as the source of truth, webhook as a speed-up | Webhook only: Karan says it drops events |
-| Exactly-once | Fixed idempotency key, plus a DB unique constraint, plus reconcile-before-retry | Key per request: proven to double-book in the sandbox |
+| Exactly-once | Fixed idempotency key, plus a DB unique constraint, plus a read-back when every retry has failed and the write may have landed | Key per request: proven to double-book in the sandbox |
 | Changing an outcome after write-back | Hand to a human | Automating it risks a second booking, because a same-key replay ignores the new body |
 | Address extraction | Rules first, LLM on masked text as fallback | LLM on raw text: legal forbids addresses in AI logs |
+| Web framework | FastAPI (async) | TMS calls are slow I/O waits, so async handlers keep many conversations open on one small instance; pydantic models pin the exact eval request and response fields; one process serves the API, the static pages and SSE. Django or Flask would add sync workers or extra plumbing for streaming |
+| Database | Postgres (Neon) in production; SQLite (aiosqlite) locally and in tests, both through SQLAlchemy 2 async and Alembic | Postgres gives the unique outbox constraint and survives restarts. SQLite lets the 979 tests run with no server; foreign keys are switched on there so it catches the same ordering bugs as Postgres |
+| Rate limiting | Our own sliding-window limiter per TMS key, with a write reserve and three priorities (write, read, background) | Relying on the TMS's 429s wastes requests and delays customers; a token bucket allows bursts that the TMS's per-minute window would reject |
 | Process model | One service with an in-process worker | A separate queue (Redis or Celery) adds infra for a 5-day pilot. Can split later |
 | Channel | Web chat built in (WhatsApp-style) | WhatsApp Business API needs approval. Telegram is a possible stretch |
 | Brand customisation | Three switches (tone, outcomes, languages) that pick between reviewed template variants | A free-text brand prompt or custom greeting is more flexible, but it could bring a promise or an unreviewed translation into a customer message |
 | Console front end | Plain HTML + JS served by FastAPI, live over SSE | React + Vite looks more polished but adds a Node build stage and a second toolchain; a second free Render service for it would exceed the 750 free hours |
 | Live updates | In-memory feed published after each commit (SQLAlchemy hook) | Polling the database from each open tab would keep the free Neon compute awake around the clock; Postgres LISTEN/NOTIFY needs a dedicated connection. One instance makes an in-memory feed enough |
-| Model | Opus 5.5 at low effort, measured against Haiku 5.5 by the eval | Picking the cheapest model blind could cost accuracy on hidden hard cases |
+| Model (fallback, off on the deploy) | Opus 5.5 at low effort, configured but not measured | Haiku 5.5 is about 40× cheaper but was not compared; picking the cheapest model blind could cost accuracy on hidden hard cases |
 | NLU order | Rules first, Claude only for turns the rules do not understand | Claude on every turn costs more and adds 1–3 s per reply. It also puts more customer text in third-party logs. Rules already get all 300 pilot samples right |
 | Refusals | Server-side fallbacks (`fallbacks: "default"`); a refusal or error means "unclear" | Without fallbacks, a refusal on a harmless message would make the bot ask again for no reason |
 | STOP scope | `OPT_OUT_SCOPE=phone` in production, `shipment` on the demo | Phone scope is what legal asks for. In the sandbox every NDR shares one phone, so phone scope would make one STOP silence every test |
@@ -505,8 +578,8 @@ erDiagram
 The pilot is built to be correct on one free instance. This is what would change before real customers
 use it, in order. Everything below was checked in the code; none of it is built.
 
-**What stays the same.** The exactly-once write (a fixed idempotency key, a unique outbox row, and a
-reconcile before every retry) already works across several instances, because the guarantee lives in
+**What stays the same.** The one-write guarantee (a fixed idempotency key, a unique outbox row, and a
+read-back when every retry has failed) already works across several instances, because the guarantee lives in
 Postgres and the TMS, not in memory. Customer text stays templated, and PII masking and opt-out
 checks stay where they are.
 

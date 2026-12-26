@@ -73,7 +73,7 @@ own `timeline[]` are merged in time order:
 
 **Prioritised:**
 
-1. **Correct write-back, exactly once.** Outbox, fixed idempotency keys, a read-back before any retry,
+1. **Correct write-back, exactly once.** Outbox, fixed idempotency keys, a read-back when every retry fails,
    the 30-requests-per-minute budget with room kept for writes, background retries with the same key.
    Tested with lost acknowledgements, 500s, 429s and timeouts, and under load (`docs/LOADTEST.md`).
 2. **Safety.** Replies only from fixed templates (no refunds, discounts or free delivery can be
