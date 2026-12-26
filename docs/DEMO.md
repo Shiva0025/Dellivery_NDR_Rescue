@@ -25,6 +25,12 @@ About 15 minutes, on the live site, in an incognito window. The bonus only count
 - Pick any new row. The first message names the brand, the item and **why** delivery failed (one opener
   per reason code), in the customer's language and script.
 - The metrics strip shows "Contacted" and "% within 30 min": seeded NDRs are contacted within seconds.
+- Why "% within 30 min" is below 100% (72.8% on 26 Dec, with 81 NDRs): it counts from the courier's failed
+  attempt time in the TMS (`attempted_at`), not from when the app first saw the NDR. The NDRs counted as late
+  were already in the sandbox tenant before the app was first deployed. All of them were contacted at the
+  same moment (23 Dec, 06:12 UTC), on the first poll, 1.5 to 2 hours after their failed attempts. Every NDR
+  since then was contacted within about a minute. The metric stays strict on purpose: it is the client's
+  30-minute target, measured from the failure.
 
 ## 2. Address change with the pincode coverage check (M3 + bonus)
 
