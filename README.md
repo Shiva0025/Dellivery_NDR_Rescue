@@ -379,7 +379,6 @@ From [ARCHITECTURE §9](ARCHITECTURE.md#9-what-production-would-need), in order:
 | [docs/LOADTEST.md](docs/LOADTEST.md) | Local load test with injected TMS faults and its results |
 | [docs/eval/](docs/eval/) | Reports of the live harness runs on 22 Dec |
 | [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) | Notes for the code walkthrough |
-| [docs/PLAN.md](docs/PLAN.md) | The 5-day plan, ticked off as built |
 | [docs/AI_USAGE.md](docs/AI_USAGE.md) | The full AI usage log |
 
 Built solo by the repository owner for India AI Open Round 2 (Dellivery NDR Rescue brief). There is no licence
