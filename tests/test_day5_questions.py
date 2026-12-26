@@ -641,3 +641,74 @@ async def test_a_refused_time_or_day_in_tamil_is_not_a_return(env, text):
 async def test_who_has_it_or_the_money_is_not_a_landmark(env, text):
     ndr, cid = await start(env, language="hinglish")
     assert "Test Street" not in await say(env, cid, text)
+
+
+# --------------------------------------------------------------------------- advisor bug check, 25 Dec afternoon
+
+@pytest.mark.parametrize("lang,before,text,refused", [
+    ("hi", ["कल शाम"], "कल मत आना", "22 दिसंबर"), (None, ["tomorrow evening"], "don't come tomorrow", "Tue 22 Dec"),
+    ("hinglish", [], "kal nahi", "22 Dec"),
+    (None, ["tomorrow evening"], "cancel tomorrow's delivery, don't come", "Tue 22"),
+])
+async def test_a_refused_or_cancelled_day_is_not_offered_back(env, lang, before, text, refused):
+    ndr, cid = await start(env, language=lang)
+    for b in before:
+        await say(env, cid, b)
+    reply = await say(env, cid, text)
+    if WANT_Q.search(reply):
+        reply = await say(env, cid, {"hi": "हाँ", "hinglish": "haan"}.get(lang, "yes"))
+    assert DAY_Q.search(reply) and refused not in reply, reply
+    assert events(env, ndr) == []
+
+
+@pytest.mark.parametrize("lang,text", [
+    ("hinglish", "kal ki delivery cancel kar do, mat bhejna"), (None, "cancel tomorrow's delivery, don't come"),
+    (None, "cancel today and tomorrow"), ("hi", "कल की डिलीवरी कैंसल कर दो, मत भेजना"),
+])
+async def test_cancel_with_dont_send_never_books_the_cancelled_day(env, lang, text):
+    ndr, cid = await start(env, language=lang)
+    await say(env, cid, CONF[lang])
+    assert WANT_Q.search(await say(env, cid, text))
+    await say(env, cid, {"hi": "हाँ", "hinglish": "haan"}.get(lang, "yes"))
+    assert events(env, ndr) == []
+
+
+CONF = {None: "tomorrow evening", "hinglish": "kal shaam", "hi": "कल शाम", "ta": "நாளை மாலை"}
+
+
+@pytest.mark.parametrize("lang,text,shown", [
+    (None, "not in the evening", "morning (9am–12pm) or afternoon"),
+    ("hinglish", "shaam ko nahi", "subah (9–12 baje) ya dopahar"),
+    ("ta", "மாலை வேண்டாம்", "காலை (9–12 மணி) அல்லது மதியம்"), ("hi", "शाम को नहीं", "सुबह"),
+])
+async def test_a_refused_time_asks_for_another_time(env, lang, text, shown):
+    ndr, cid = await start(env, language=lang)
+    await say(env, cid, CONF[lang])
+    reply = await say(env, cid, text)
+    assert shown in reply and "4–7" not in reply and "4pm–7pm" not in reply, reply  # the evening is not offered
+    assert events(env, ndr) == []
+
+
+@pytest.mark.parametrize("text", ["mobile shop ke paas", "Metro cash and carry ke saamne"])
+async def test_shop_names_with_money_or_phone_words_are_still_landmarks(env, text):
+    ndr, cid = await start(env, language="hinglish")
+    await say(env, cid, "kal shaam")
+    reply = await say(env, cid, text)
+    assert text in reply and "Test Street" in reply, reply
+    await say(env, cid, "haan")
+    assert events(env, ndr) == ["ADDRESS_UPDATED"]
+
+
+@pytest.mark.parametrize("street,saved", [
+    ("mg road, indiranagar", "flat 12, mg road, indiranagar"), ("indiranagar", "flat 12, indiranagar"),
+    ("yes", "flat 12"),
+])
+async def test_a_house_number_alone_asks_once_for_the_street(env, street, saved):
+    ndr, cid = await start(env, "ADDRESS_ISSUE")
+    for t in ["the address is wrong", "flat 12"]:
+        await say(env, cid, t)
+    assert "Which street and area is flat 12 in?" in await say(env, cid, "560038")
+    assert "Is that correct?" in await say(env, cid, street)
+    await say(env, cid, "yes")
+    assert events(env, ndr) == ["ADDRESS_UPDATED"]
+    assert env.fake.shipments[ndr["awb"]]["address"]["line1"] == saved

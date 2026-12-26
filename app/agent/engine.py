@@ -20,6 +20,7 @@ TMS only ever sees the final, corrected outcome, once.
 
 import copy
 import logging
+import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -44,6 +45,7 @@ from app.agent.dates import (
 from app.agent.llm import LLMExtractor
 from app.agent.nlu import (
     FILLER_WHOLE,
+    HOUSE_ONLY,
     Parse,
     city_for_pincode,
     english_words,
@@ -165,6 +167,8 @@ class Turn:
 
     def days_text(self) -> str:
         days = bookable_days(self.ctx.now, self.ctx.windows)
+        refused = set(self.sd.get("not_days") or [])
+        days = [d for d in days if d.isoformat() not in refused] or days  # "kal mat aana": tomorrow is not offered
         return tpl.join_or([tpl.day_label(d, self._today(), self.lang) for d in days], self.lang)
 
     def address_city(self) -> str:
@@ -239,6 +243,8 @@ class Turn:
     def _ask_slot(self) -> None:
         day = date.fromisoformat(self.draft["date"])
         open_slots = [s for s in SLOTS if slot_available(day, s, self.ctx.now, self.ctx.windows)]
+        refused = set(self.sd.get("not_slots") or [])
+        open_slots = [s for s in open_slots if s not in refused] or open_slots  # "not in the evening"
         self.sd["pending"] = "slot"
         self.say("ask.slot", day=self.day_text(self.draft["date"]),
                  windows=tpl.windows_list(self.ctx.windows, self.lang, only=open_slots))
@@ -342,6 +348,19 @@ class Turn:
         if self.pending == "address" or (self.pending == "address_check" and not p.has_schedule):
             read_street(text, p)  # we asked for the street: "14 Brigade Road" is an answer, pincode or not
         d = self.draft
+        if (self.pending == "address" and d.get("action") == "address" and d.get("line1") and d.get("pincode")
+                and self.sd.get("street_asked") == d["line1"] and HOUSE_ONLY.fullmatch(d["line1"])
+                and not (p.pincode or p.bad_pincode or p.has_schedule or p.yes or p.no or "?" in text)
+                and not (p.intents - {"address", "landmark_only"}) and re.search(r"[^\W\d_]{2}", text)
+                and len(text) <= 100):
+            # "flat 12", "560038", then "mg road, indiranagar" (or just "indiranagar"): the street of that house
+            rest = (p.line1 if p.line1 and not HOUSE_ONLY.fullmatch(p.line1) else None) or text.strip(" .,।")
+            if "landmark_only" in p.intents and not p.line1:
+                rest = None  # "near the temple": a landmark, kept as one
+            if rest:
+                p.line1 = rest if rest.lower().startswith(d["line1"].lower()) else f"{d['line1']}, {rest}"
+                p.intents.discard("landmark_only")
+                p.landmark, p.city = p.landmark or d.get("landmark"), p.city or d.get("city")
         if (self.pending == "pincode" and d.get("action") == "address" and d.get("line1")
                 and not (p.line1 or p.pincode or p.bad_pincode or p.has_schedule or p.yes or p.no)
                 and not (p.intents - {"address"}) and more_street(text)):
@@ -498,11 +517,21 @@ class Turn:
             return
 
         pending = self.pending
+        self._remember_refused(p)
         if p.cancel_day:
             # "Cancel tomorrow's delivery", "kal ki delivery cancel kar do": not that day, and maybe not at all.
             # Nothing is booked (it once booked at "Is that correct?", because "kar do" reads as a yes).
             self.draft = {}
             self.ask("want")
+            return
+        if (p.refused_slot and p.slot is None and not (p.has_day or p.line1 or p.pincode or p.landmark)
+                and self.draft.get("action") in (None, "reattempt")
+                and not (p.intents - {"reattempt", "complaint", "greeting", "thanks"})):
+            # "Not in the evening", "shaam ko nahi", "மாலை வேண்டாம்": another time (it once re-proposed the evening)
+            if self.draft.get("slot") == p.refused_slot:
+                self.draft.pop("slot")
+            self.draft["action"] = "reattempt"
+            self.ask("slot" if self.draft.get("date") else "day")
             return
         if p.refused_day and not (p.line1 or p.pincode or p.landmark):
             # "Not tomorrow", "kal nahi", "நாளை வேண்டாம்": another day (it once offered a return). A time
@@ -674,6 +703,19 @@ class Turn:
                 self.draft["reason"] = "customer_did_not_order" if p.did_not_order else "customer_refused"
         return self.draft != before
 
+    def _remember_refused(self, p: Parse) -> None:
+        """Days and times the customer has said no to, so they are not offered back."""
+        days = {resolve_offset(o, self.ctx.now).isoformat() for o in p.refused_offsets}
+        days |= {resolve_weekday(w, self.ctx.now).isoformat() for w in p.refused_weekdays}
+        if p.cancel_day and self.draft.get("action") == "reattempt" and self.draft.get("date"):
+            days.add(self.draft["date"])  # "kal ki delivery cancel kar do": tomorrow is not offered again
+        if days:
+            self.sd["not_days"] = sorted(set(self.sd.get("not_days") or []) | days)
+        if p.refused_slot and p.slot is None:
+            self.sd["not_slots"] = sorted(set(self.sd.get("not_slots") or []) | {p.refused_slot})
+            if self.draft.get("slot") == p.refused_slot and not p.has_day:
+                self.draft.pop("slot")
+
     def _resolve_day(self, p: Parse) -> date | None:
         if p.day_offset is not None:
             return resolve_offset(p.day_offset, self.ctx.now)
@@ -744,7 +786,8 @@ class Turn:
             self._ask_slot()
             return
         if slot is None and self.draft.pop("any_time", False):
-            slot = next((s for s in SLOTS if slot_available(day, s, now, windows)), None)
+            refused = set(self.sd.get("not_slots") or [])
+            slot = next((s for s in SLOTS if slot_available(day, s, now, windows) and s not in refused), None)
             if slot is not None:
                 self.draft["slot"] = slot
         if slot is None:
@@ -779,6 +822,12 @@ class Turn:
         if not d.get("line1"):
             self.sd["pending"] = "address"
             self.say("ask.line1", pin=d["pincode"])
+            return
+        if HOUSE_ONLY.fullmatch(d["line1"]) and not d.get("landmark") and self.sd.get("street_asked") != d["line1"]:
+            # "flat 12" and a pincode: once, the street and area (it once saved "flat 12, Bengaluru - 560038")
+            self.sd["street_asked"] = d["line1"]
+            self.sd["pending"] = "address"
+            self.say("ask.street", line1=d["line1"])
             return
         if self.sd.get("pin_ok") != d["pincode"]:
             try:

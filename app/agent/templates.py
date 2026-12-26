@@ -143,6 +143,12 @@ T: dict[str, dict[str, str]] = {
         "hi": "धन्यवाद। पिनकोड {pin} के साथ मकान/फ़्लैट नंबर और गली भी बताइए।",
         "ta": "நன்றி. பின்கோடு {pin}-க்கான வீடு/ஃப்ளாட் எண் மற்றும் தெருவையும் சொல்லுங்கள்.",
     },
+    "ask.street": {
+        "en": "Thanks. Which street and area is {line1} in? It helps the courier find you.",
+        "hinglish": "Dhanyavaad. {line1} kis gali aur area mein hai? Isse courier aapko aasani se dhoondh payega.",
+        "hi": "धन्यवाद। {line1} किस गली और इलाके में है? इससे कूरियर आपको आसानी से ढूँढ पाएगा।",
+        "ta": "நன்றி. {line1} எந்தத் தெரு, எந்தப் பகுதியில் உள்ளது? கூரியர் உங்களைக் கண்டுபிடிக்க இது உதவும்.",
+    },
     "ask.change": {
         "en": "Sure. What would you like to change?",
         "hinglish": "Zaroor. Aap kya badalna chahenge?",

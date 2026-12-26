@@ -527,8 +527,11 @@ _LANDMARK_ONLY = re.compile(
 # "mera parcel kis ke paas hai" (who has my parcel?), "paise bhai ke paas hai" (my brother has the money): a question
 # word, money or the parcel itself is not a landmark.
 _NOT_A_LANDMARK = re.compile(
-    r"\b(kis|kiske|kiske|kaun|kahan|kya|paise|paisa|cash|money|parcel|order|saman|samaan|phone|mobile|number|otp)\b"
-    r"|किस|कौन|कहाँ|क्या|पैसे|पैसा|पार्सल|ऑर्डर|सामान|फ़ोन|फोन|யார்|யாரு|என்ன|பணம்|காசு|பார்சல்|ஆர்டர்",
+    r"\b(kis|kiske|kaun|kahan|kya)\b|किस|कौन|कहाँ|क्या|யார்|யாரு|என்ன"
+    r"|^\W*((mera|meri|mere|my|apna|hamara)\s+)?(paise|paisa|cash|money|parcel|order|saman|samaan|phone|mobile|otp)\b"
+    r"(?!\s+(shop|store|dukaan|dukan|centre|center|wala|wale|tower|and|&))"
+    r"|^\W*((मेरा|मेरी|मेरे)\s+)?(पैसे|पैसा|पार्सल|ऑर्डर|सामान|फ़ोन|फोन)(?!\s+(शॉप|दुकान|स्टोर))"
+    r"|^\W*(பணம்|காசு|பார்சல்|ஆர்டர்)",
     re.IGNORECASE)
 
 # "The address is right, just add the landmark: gurudwara ke saamne": the address on file plus that landmark.
@@ -555,6 +558,12 @@ _HOUSE_MARKER = _words(
 _STREET_WORDS = _words("road", "rd", "street", "st", "lane", "nagar", "colony", "cross", "main", "layout", "sector",
                        "block", "phase", "stage", "marg", "society", "apartments?", "tower", "chowk", "bazaar",
                        "गली", "सेक्टर", "नगर", "कॉलोनी", "रोड", "मार्ग", "தெரு", "நகர்", "சாலை", "ரோடு", prefix=True)
+
+
+HOUSE_ONLY = re.compile(
+    r"\W*(?=[^,]*\d)((flat|house|h|ghar|makan|door|plot|room|shop|apt|apartment|मकान|घर|फ्लैट|फ़्लैट|வீடு|கதவு)\.?\s*)?"
+    r"((no|number|num|nr|नंबर|எண்)\.?\s*)?[:#\-]?\s*[A-Za-z]?[\-/]?\d+[A-Za-z]?([\-/]\d+[A-Za-z]?)?\W*",
+    re.IGNORECASE)
 
 
 def more_street(text: str) -> str | None:
@@ -605,8 +614,15 @@ _CANCEL = re.compile(r"(?<!don't )(?<!dont )(?<!do not )(?<!not )(?<!no )(?<!nev
                      r"(?! (mat|nahi|nahin|na|मत|नहीं))|कैंसल(?! (मत|नहीं))|रद्द(?! (मत|नहीं))|கேன்சல்|ரத்து",
                      re.IGNORECASE)
 # "cancel tomorrow, come thursday instead": a new day is asked for
-_COME_INSTEAD = re.compile(r"\b(come|send|deliver|bring|instead|bhej|bhejo|bhejna|aana|aao|aa jao|aaiye|aa jana)\b"
+_COME_INSTEAD = re.compile(r"\b(come|send|deliver|bring|instead|make it|shift|move|bhej|bhejo|bhejna|aana|aao|aa jao"
+                           r"|aaiye|aa jana)\b"
                            r"|भेज|आना|आइए|आ जाओ|आ जाइए|அனுப்பு|வாங்க|வாருங்க|கொண்டு வா", re.IGNORECASE)
+# "mat bhejna", "don't come", "வர வேண்டாம்": blanked before looking for a request for another day
+_NEG_SEND = re.compile(
+    r"(don'?t|do not|never|no need to)\s+(come|send|deliver|bring)\w*|\b(mat|nahi|nahin|na)\s+(bhej|aa|la)\w*"
+    r"|\b(bhej|aa|la)\w*\s+(mat|nahi|nahin)\b|मत\s+(भेज|आ|ला)\S*|(भेज|आ|ला)\S*\s+(मत|नहीं)|(ना|न)\s+(भेज|आ)\S*"
+    r"|(வர|அனுப்ப|கொண்டு வர)\S*\s*(வேண்டாம்|வேணாம்)|வராத\S*|அனுப்பாத\S*|(vara|anuppa)\w*\s*(venaam|vendaam|venam)",
+    re.IGNORECASE)
 _ANY_TIME = re.compile(
     r"\b(any ?time|whenever|any slot|all day|whole day|time koi bhi|koi bhi time|kisi bhi time|kabhi bhi|jab bhi)\b"
     r"|किसी भी समय|कभी भी|जब भी|पूरे दिन|எப்ப வேணாலும்|எப்போ வேணாலும்|எப்போது வேண்டுமானாலும்|எந்த நேரமும்|எந்த நேரத்திலும்",
@@ -623,13 +639,14 @@ _FILLER = re.compile(r"(sorry|it is|it's|its|hai|है|ji|जी|माफ़ �
 # --------------------------------------------------------------------------- day and slot
 
 _NEG_AFTER = re.compile(
-    rf"^[\u0b80-\u0bff]*\W{{0,3}}(nahi?n?|nai|not|mat|मत|नहीं|இல்லை|(வர )?வேண்டாம்|வராத\S*|அனுப்பாத\S*|venaam|venam"
-    rf"|vendaam|vendam|illa)(?!{_W})",
+    rf"^[\u0b80-\u0bff]*\W{{0,3}}((ko|me|mein|को|में)\s+)?(nahi?n?|nai|not|mat|मत|नहीं|இல்லை|(வர )?வேண்டாம்"
+    rf"|வராத\S*|அனுப்பாத\S*|venaam|venam|vendaam|vendam|illa)(?!{_W})",
     re.IGNORECASE)
 # Only English puts the negation first ("not tomorrow"). Hindi puts it after ("kal nahi, parso"), and a
 # "nahi" before a day word usually belongs to the previous one.
-_NEG_BEFORE = re.compile(r"(?<![A-Za-z])(not|(don'?t|do not|never|pls don'?t)\s+(come|deliver|send|bring)( it)?"
-                         r"( on)?)\s+$", re.IGNORECASE)
+_NEG_BEFORE = re.compile(r"(?<![A-Za-z])(not(\s+(in|on|at))?(\s+the)?"
+                         r"|(don'?t|do not|never|pls don'?t)\s+(come|deliver|send|bring)( it)?( on)?)\s+$",
+                         re.IGNORECASE)
 
 # (pattern, day offset). Longer phrases first: their span is blanked before the shorter ones run.
 _DAY_PATTERNS: list[tuple[re.Pattern[str], int]] = [
@@ -752,6 +769,9 @@ class Parse:
     hold: bool = False  # "hold the delivery": wait, so which day?
     any_time: bool = False  # "any time", "kabhi bhi": no preferred window
     refused_day: bool = False  # "not tomorrow", "kal nahi", "நாளை வேண்டாம்" and no other day: which day, then?
+    refused_offsets: list[int] = field(default_factory=list)  # the refused days, so they are not offered back
+    refused_weekdays: list[int] = field(default_factory=list)
+    refused_slot: str | None = None  # "not in the evening", "shaam ko nahi", "மாலை வேண்டாம்"
     next_week: bool = False  # "agle somvar": a weekday said with "next"
     day_mentions: int = 0  # days named and not refused ("cancel tomorrow, come thursday" names one, refuses none)
     change_request: bool = False  # "time change kar do", "ok but not evening"
@@ -842,6 +862,7 @@ def _find_day(text: str, p: Parse, allow_bare_ordinal: bool = False) -> None:
                 hits.append((m.start(), "offset", offset))
             else:
                 refused = True
+                p.refused_offsets.append(offset)
             work = _blank(work, m)
     for pattern, wd in _WEEKDAYS:
         for m in pattern.finditer(work):
@@ -850,6 +871,7 @@ def _find_day(text: str, p: Parse, allow_bare_ordinal: bool = False) -> None:
                 p.next_week = p.next_week or bool(_NEXT_BEFORE.search(text[max(0, m.start() - 8): m.start()]))
             else:
                 refused = True
+                p.refused_weekdays.append(wd)
     p.refused_day = refused
     for m in _DAY_OF_MONTH.finditer(text):
         dom = m.group(1) or m.group(6)
@@ -908,6 +930,8 @@ def _find_slot(text: str, p: Parse) -> None:
         for m in pattern.finditer(text):
             if _not_negated(text, m):
                 hits.append((m.start(), slot))
+            else:
+                p.refused_slot = slot
     if not hits:
         for m in _REL_CLOCK.finditer(text):
             hits.append((m.start(), _relative_slot(m, text)))
@@ -1218,8 +1242,9 @@ def parse_message(text: str) -> Parse:
     p.any_time = bool(_ANY_TIME.search(t))
     p.cancel_word = bool(_CANCEL.search(t))
     p.hold = bool(_HOLD.search(t))
-    p.cancel_day = bool((_CANCEL.search(t) or _STOP_DELIVERY.search(t)) and p.has_schedule and p.day_mentions <= 1
-                        and not (p.hold or _UNTIL.search(t) or _COME_INSTEAD.search(t)) and "rto" not in p.intents)
+    p.cancel_day = bool((_CANCEL.search(t) or _STOP_DELIVERY.search(t)) and p.has_schedule
+                        and not (p.hold or _UNTIL.search(t) or _COME_INSTEAD.search(_NEG_SEND.sub(" ", t)))
+                        and "rto" not in p.intents)
     p.change_request = bool(_CHANGE_REQUEST.search(t))
     if p.no and _YES.search(t) and re.search(r"(sahi|सही|correct|theek|ठीक)\s*(nahi?n?|नहीं|not)", t, re.IGNORECASE):
         p.yes = False
@@ -1232,6 +1257,8 @@ def parse_message(text: str) -> Parse:
     p.refused_day = p.refused_day and not p.has_schedule and not (p.intents - {"reattempt", "complaint", "greeting",
                                                                                   "thanks"})
     if p.refused_day:
+        p.no = p.yes = False
+    if p.refused_slot and p.slot is None and not (p.intents - {"reattempt", "complaint", "greeting", "thanks"}):
         p.no = p.yes = False
     if "address_question" in p.intents and not (_starts_with_yes(t) and not _WANTS_TO_SEE.search(t)):
         p.yes = False  # "address confirm karna hai" asks to see the address; it is not a yes to our proposal
