@@ -8,6 +8,4 @@
 *.db
 tests
 docs
-node_modules
-web/node_modules
 eval/results

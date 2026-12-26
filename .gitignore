@@ -12,10 +12,6 @@ __pycache__/
 *.db
 *.sqlite3
 
-# node / build
-node_modules/
-web/dist/
-
 # editors / OS
 .idea/
 .vscode/

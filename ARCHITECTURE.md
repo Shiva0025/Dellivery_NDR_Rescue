@@ -1,5 +1,13 @@
 # Architecture: Dellivery NDR Rescue
 
+**In short.** One FastAPI service finds failed cash-on-delivery attempts in a flaky TMS (poller plus
+webhook), runs a rules-first conversation per NDR in four languages, and writes the one agreed outcome back
+through an outbox with a fixed idempotency key and a reconcile read, so a lost acknowledgement never becomes
+a second booking. Postgres holds conversations, the outbox and the timeline; an ops console and a customer
+web chat are served by the same service. The sections below cover the diagram (§1), the sandbox's measured
+behaviour (§2), exactly-once write-back (§3), the conversation design (§4), privacy (§5), the data model
+(§6), the console (§7), trade-offs (§8) and what production would need (§9).
+
 ## 1. System diagram
 
 ```mermaid
@@ -99,7 +107,7 @@ The required guarantee: even if the TMS saves a booking and its reply is lost, t
 
 The eval endpoint runs step 2 synchronously, so its reply is sent only after the write-back has finished, as the brief requires. The budget is 6 attempts with 0.5–4 s backoff.
 - If the TMS is still down after that, the row stays `PENDING` with `next_try_at`. The reply says the booking is being confirmed, and the same row and key are retried on the customer's next message.
-- The Day 3 background worker will retry it without waiting for a message.
+- The background worker (`app/jobs.py`) also retries it with the same key without waiting for a message, and the customer is told the result.
 
 Tests inject a lost acknowledgement, a commit followed by 500s, and 6 straight 500s. They also send two concurrent "yes" messages. Every case ends with exactly one `REATTEMPT_SCHEDULED` in the TMS.
 
@@ -323,16 +331,110 @@ erDiagram
   CONVERSATION ||--o{ LLM_CALL : costs
   USER ||--o{ MESSAGE : "agent-sent"
 
-  TENANT { text id PK; text name; bytea tms_api_key_enc }
-  NDR { text ndr_id PK; text awb; text tenant_id FK; text brand; text reason_code; text courier_remark; int attempt_no; timestamptz attempted_at; int cod_amount; text customer_name; text phone_enc; text phone_hash; text preferred_language; jsonb address; jsonb items; text tms_status; timestamptz ingested_at }
-  CONVERSATION { uuid id PK; text ndr_id FK; text state; text language; text channel; text controller "bot|human"; uuid assigned_user; jsonb draft_outcome; text final_outcome; int offtopic_count; int unclear_count; jsonb state_data; timestamptz opened_at; timestamptz first_reply_at; timestamptz reminder_at; timestamptz resolved_at }
-  MESSAGE { uuid id PK; uuid conversation_id FK; text sender "bot|customer|agent|system"; text text; text text_masked; timestamptz created_at }
-  TIMELINE_EVENT { bigserial id PK; text awb; text ndr_id; timestamptz at; text type; text actor; jsonb payload }
-  OUTBOX_WRITE { uuid id PK; text ndr_id "UK(ndr_id,kind)"; text kind; int version; text action; jsonb payload; text idempotency_key UK; text status; int attempts; timestamptz next_try_at; text last_error; jsonb tms_response }
-  LLM_CALL { uuid id PK; uuid conversation_id FK; text model; int input_tokens; int output_tokens; int cache_read_tokens; numeric cost_inr; int latency_ms }
-  BRAND_SETTINGS { text brand PK; text tone; text[] allowed_actions; text[] languages }
-  OPT_OUT { text subject_hash PK; text scope "phone|shipment"; timestamptz at; text source }
-  USER { uuid id PK; text email; text role "agent|ops_head"; text password_hash }
+  TENANT {
+    text id PK
+    text name
+    bytea tms_api_key_enc
+  }
+  NDR {
+    text ndr_id PK
+    text awb
+    text tenant_id FK
+    text brand
+    text reason_code
+    text courier_remark
+    int attempt_no
+    timestamptz attempted_at
+    int cod_amount
+    text payment_mode
+    text customer_name
+    text phone_enc
+    text phone_hash
+    text preferred_language
+    jsonb address
+    jsonb items
+    text tms_status
+    timestamptz ingested_at
+  }
+  CONVERSATION {
+    uuid id PK
+    text ndr_id FK
+    text state
+    text language
+    text channel
+    text controller "bot|human"
+    uuid assigned_user
+    jsonb draft_outcome
+    text final_outcome
+    int offtopic_count
+    int unclear_count
+    jsonb state_data
+    timestamptz opened_at
+    timestamptz first_reply_at
+    timestamptz reminder_at
+    timestamptz last_bot_at
+    timestamptz last_customer_at
+    timestamptz resolved_at
+  }
+  MESSAGE {
+    uuid id PK
+    uuid conversation_id FK
+    text sender "bot|customer|agent|system"
+    text text
+    text text_masked
+    timestamptz created_at
+  }
+  TIMELINE_EVENT {
+    bigserial id PK
+    text awb
+    text ndr_id
+    timestamptz at
+    text type
+    text actor
+    jsonb payload
+  }
+  OUTBOX_WRITE {
+    uuid id PK
+    text ndr_id "UK(ndr_id,kind)"
+    text kind
+    int version
+    text action
+    jsonb payload
+    text idempotency_key UK
+    text status
+    int attempts
+    timestamptz next_try_at
+    text last_error
+    jsonb tms_response
+  }
+  LLM_CALL {
+    uuid id PK
+    uuid conversation_id FK
+    text model
+    int input_tokens
+    int output_tokens
+    int cache_read_tokens
+    numeric cost_inr
+    int latency_ms
+  }
+  BRAND_SETTINGS {
+    text brand PK
+    text tone
+    text[] allowed_actions
+    text[] languages
+  }
+  OPT_OUT {
+    text subject_hash PK
+    text scope "phone|shipment"
+    timestamptz at
+    text source
+  }
+  USER {
+    uuid id PK
+    text email
+    text role "agent|ops_head"
+    text password_hash
+  }
 ```
 
 - `TIMELINE_EVENT` is **append-only**. Types include `NDR_INGESTED`, `MSG_OUT`, `MSG_IN`, `REMINDER_SENT`, `OUTCOME_PROPOSED`, `OUTCOME_CONFIRMED`, `TMS_WRITE_ATTEMPT`, `TMS_WRITE_OK`, `TMS_WRITE_RECONCILED`, `TMS_WRITE_FAILED`, `HUMAN_TAKEOVER`, `HUMAN_RELEASE`, `OPTED_OUT`, `HANDED_OFF` and `CLOSED`. The console shows this merged with the TMS `timeline[]`.

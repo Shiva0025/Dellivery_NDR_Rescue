@@ -70,7 +70,7 @@ answered from the first booking: none was booked twice. In the one-tenant run: 8
 
 A server can only count a request when it arrives, so the margin matters on the real sandbox too.
 
-The tenant race and the limiter margin have regression tests (`tests/test_day5_coverage.py`). The pool
+The tenant race and the limiter margin have regression tests (`tests/test_coverage_and_addresses.py`). The pool
 fix has no unit test; it is shown by the one-tenant rerun above (7 errors before, 0 after). A test also
 checks that an opt-out known only to the TMS still silences a new conversation after the read moved.
 

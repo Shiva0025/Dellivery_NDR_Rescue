@@ -7,8 +7,8 @@ import pytest
 
 import tests.fake_tms as fake_tms
 from app.agent.nlu import parse_message
-from tests.test_day5_brands import NO_RTO, RETURN_WORDS, set_rules
-from tests.test_day5_brands import env as env  # noqa: F401  (fixture)
+from tests.test_brand_rules import NO_RTO, RETURN_WORDS, set_rules
+from tests.test_brand_rules import env as env  # noqa: F401  (fixture)
 
 COVERAGE = "I can't share a list of the areas we deliver to"
 
@@ -69,8 +69,8 @@ async def test_a_coverage_question_at_the_proposal_is_not_a_yes(env):
 
 
 async def test_the_coverage_answer_never_offers_a_return_when_the_brand_has_none(env):
-    from tests.test_day5_brands import say as chat
-    from tests.test_day5_brands import webchat
+    from tests.test_brand_rules import say as chat
+    from tests.test_brand_rules import webchat
 
     await set_rules(env, actions=NO_RTO)
     _, cid, _ = await webchat(env, "ADDRESS_ISSUE")

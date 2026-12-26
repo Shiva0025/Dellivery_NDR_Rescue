@@ -80,7 +80,7 @@ own `timeline[]` are merged in time order:
    promised), STOP honoured in every state, phone numbers encrypted and masked in logs, nothing
    written on silence.
 3. **The evaluation.** The two eval endpoints with the exact names; 300/300 on the sample conversations
-   and 85% on the first blind run of 60 held-out ones (README, G1).
+   and 85% on the first blind run of 60 held-out ones (`docs/TESTING.md`).
 4. **The ops console**, so the desk sees everything and can take over, and brand rules (G2).
 
 **Left out, and why:**

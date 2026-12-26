@@ -28,7 +28,7 @@
 ## Day-by-day
 
 ### Day 1: Mon 21 / Tue 22 Dec. Foundations and a live skeleton
-- [x] Create the GitHub repo with README, ARCHITECTURE, PLAN and `.gitignore`. Copy in the pilot data. Add a gitleaks pre-commit hook and a CI scan. _(The repo is still private: make it public before submitting.)_
+- [x] Create the GitHub repo with README, ARCHITECTURE, PLAN and `.gitignore`. Copy in the pilot data. Add a gitleaks pre-commit hook and a CI scan. _(Private while it was built; made public for submission.)_
 - [x] Write `docs/discovery.md` (M1, at most 2 pages):
   - the users (NDR desk agent, desk lead, ops head, customer, courier, brand)
   - today's flow and its pain points
@@ -46,7 +46,7 @@
 - [x] Deploy the skeleton and confirm `/healthz` works in incognito. _(Done on Day 3, on free tiers: Render web service at https://dellivery-ndr-rescue-n3be.onrender.com with Neon Postgres in Singapore. Kept awake by the app pinging its own public `/livez` every 5 minutes since 23 Dec, after GitHub's 10-minute keep-warm schedule ran only twice overnight and the service fell asleep; `keep-warm.yml` is now an hourly backup. 20/20 eval conversations against the live URL.)_
 
 ### Day 2: Wed 23 Dec. The conversation engine (done on Tue 22 Dec)
-- [x] Reviewed the Day 1 code and fixed 12 bugs, each with a regression test in `tests/test_day1_fixes.py`. Migration 0002 was checked on SQLite and Postgres 16.
+- [x] Reviewed the Day 1 code and fixed 12 bugs, each with a regression test in `tests/test_review_regressions.py`. Migration 0002 was checked on SQLite and Postgres 16.
 - [x] State machine (ARCHITECTURE §4) with persistence.
 - [x] Rules fast path: STOP, yes/no in 4 languages, script and language detection, pincode regex, abuse lexicon.
 - [x] Relative-date resolver in IST: today/tomorrow/day after in en, hi, hinglish and ta. Sunday is skipped and the window is 3 days.

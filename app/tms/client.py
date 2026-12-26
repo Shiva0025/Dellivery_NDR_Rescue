@@ -284,14 +284,6 @@ class TMSClient:
         )
         return resp.json()
 
-    @staticmethod
-    async def create_sandbox_tenant(name: str, base_url: str = DEFAULT_BASE_URL) -> dict[str, Any]:
-        """POST /v1/sandbox/tenants returns {tenant_id, api_key, ndr_events}. The key is a secret: never log it."""
-        async with httpx.AsyncClient(base_url=base_url, timeout=15) as http:
-            resp = await http.post("/v1/sandbox/tenants", json={"name": name})
-            resp.raise_for_status()
-            return resp.json()
-
 
 def _error_fields(resp: httpx.Response) -> tuple[str, str]:
     try:

@@ -19,7 +19,7 @@ from app.jobs import send_due_reminders
 from app.models import NDR, BrandSettings, Conversation, Message, OutboxWrite, TimelineEvent
 from app.security import chat_token
 from tests.fake_tms import API_KEY
-from tests.test_day4_console import AGENT, LEAD, login, post
+from tests.test_console_and_webchat import AGENT, LEAD, login, post
 
 RETURN_WORDS = re.compile(r"return|wapas|वापस|திருப்பி", re.IGNORECASE)
 ONLINE_WORDS = re.compile(r"online|link|ऑनलाइन|लिंक|ஆன்லைன|லிங்க்", re.IGNORECASE)  # Tamil stem: ஆன்லைனில் too

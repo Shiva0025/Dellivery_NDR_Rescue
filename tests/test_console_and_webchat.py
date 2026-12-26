@@ -382,7 +382,7 @@ async def test_the_feed_publishes_changed_ids_only_after_a_commit(env):
 
 
 async def test_an_idle_stream_sends_heartbeats_without_sql_then_the_change(env):
-    from tests.test_day3_jobs import SQLCounter
+    from tests.test_jobs_and_ingest import SQLCounter
 
     async def connected() -> bool:
         return False

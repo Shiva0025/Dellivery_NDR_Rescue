@@ -25,12 +25,13 @@ About 15 minutes, on the live site, in an incognito window. The bonus only count
 - Pick any new row. The first message names the brand, the item and **why** delivery failed (one opener
   per reason code), in the customer's language and script.
 - The metrics strip shows "Contacted" and "% within 30 min": seeded NDRs are contacted within seconds.
-- Why "% within 30 min" is below 100% (72.8% on 26 Dec, with 81 NDRs): it counts from the courier's failed
-  attempt time in the TMS (`attempted_at`), not from when the app first saw the NDR. The NDRs counted as late
-  were already in the sandbox tenant before the app was first deployed. All of them were contacted at the
-  same moment (23 Dec, 06:12 UTC), on the first poll, 1.5 to 2 hours after their failed attempts. Every NDR
-  since then was contacted within about a minute. The metric stays strict on purpose: it is the client's
-  30-minute target, measured from the failure.
+- Why "% within 30 min" is below 100% (72.8% on 26 Dec: 59 of 81 NDRs): it counts from the courier's failed
+  attempt time in the TMS (`attempted_at`), not from when the app first saw the NDR. All 22 late NDRs came in
+  one batch. The sandbox tenant the live app now uses had been generating NDRs since 04:14 UTC on 23 Dec, and
+  its key was set on Render at about 06:10 UTC. The first poll with that key (06:12 UTC) picked up the 30
+  NDRs waiting in it at once; 22 of them were already more than 30 minutes old. The other 51 NDRs were all
+  contacted within 30 minutes. The metric stays strict on purpose: it is the client's 30-minute target,
+  measured from the failure.
 
 ## 2. Address change with the pincode coverage check (M3 + bonus)
 
@@ -47,7 +48,8 @@ Other refused pincodes on the sandbox: 400001, 600001, 110001. Served: 560038, 1
 (`56003`) is caught before any TMS call.
 
 In the console, the timeline for that shipment shows `PINCODE_REJECTED`, `OUTCOME_CONFIRMED` and
-`TMS_WRITE_DONE` with the idempotency key `ndr:<ndr_id>:address:v1`, next to the TMS's own timeline.
+`TMS_WRITE_DONE` next to the TMS's own timeline, and the outbox row shows the idempotency key
+`ndr:<ndr_id>:address:v1`.
 
 ## 3. Tamil and Hindi script, through to a booking (M3 + bonus)
 
@@ -57,6 +59,8 @@ In the console, the timeline for that shipment shows `PINCODE_REJECTED`, `OUTCOM
 - Hinglish works too: `kal shaam bhej do`, then `haan`.
 - The dates are in IST, from today to 3 days ahead, and never a Sunday. Ask for Sunday and the bot offers
   the open days.
+  On a Saturday, "tomorrow evening" (or `நாளை மாலை`, `कल शाम`) gets "we don't deliver on Sundays" and Monday
+  evening is proposed in the same message; the yes books Monday.
 
 ## 4. STOP (M6)
 
@@ -109,4 +113,4 @@ curl -s -X POST $BASE/api/eval/conversations/<conversation_id>/messages -H 'Cont
 
 - Exactly-once under failure (lost acknowledgements, 500s, 429s, timeouts): `pytest -q` and the local
   load test (`docs/LOADTEST.md`). These faults cannot be triggered on demand on the real sandbox.
-- Accuracy on the 300 sample conversations: `eval/run_eval.py` (README, G1).
+- Accuracy on the 300 sample conversations: `eval/run_eval.py` (results in `docs/TESTING.md`).

@@ -12,9 +12,9 @@ import pytest
 
 from app.agent.nlu import parse_message
 from app.security import chat_token
-from tests.test_day5_brands import NO_RTO, set_rules, webchat
-from tests.test_day5_brands import env as env  # noqa: F401  (fixture)
-from tests.test_day5_brands import say as chat_say
+from tests.test_brand_rules import NO_RTO, set_rules, webchat
+from tests.test_brand_rules import env as env  # noqa: F401  (fixture)
+from tests.test_brand_rules import say as chat_say
 
 ON_FILE = "The address we have for this order is: 1, Test Street, Delhi - 110033."
 CHECK = "If the address we have is right, tell us a day and time for the delivery."

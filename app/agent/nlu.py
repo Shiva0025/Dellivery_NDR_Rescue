@@ -773,7 +773,6 @@ class Parse:
     refused_weekdays: list[int] = field(default_factory=list)
     refused_slot: str | None = None  # "not in the evening", "shaam ko nahi", "மாலை வேண்டாம்"
     next_week: bool = False  # "agle somvar": a weekday said with "next"
-    day_mentions: int = 0  # days named and not refused ("cancel tomorrow, come thursday" names one, refuses none)
     change_request: bool = False  # "time change kar do", "ok but not evening"
     did_not_order: bool = False
     question: bool = False  # "is my phone number correct?": a yes-word inside a question is not a yes
@@ -881,7 +880,6 @@ def _find_day(text: str, p: Parse, allow_bare_ordinal: bool = False) -> None:
             hits.append((m.start(), "dom", int(m.group(1))))
     if _TOO_FAR.search(text):
         p.too_far = True
-    p.day_mentions = len(hits)
     if hits:
         _, kind, value = max(hits)  # the last non-negated mention wins: "kal nahi, parso"
         if kind == "offset":
